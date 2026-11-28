@@ -183,10 +183,14 @@ def inspect_exefs(exefs):
             info["version"] = "1.0.0"
             info["expected_romfs_product"] = 1
             info["compatible"] = True
+        elif bid == "635FE25C7CB69847F41B49F19CD9AA8942BF1B50":
+            info["version"] = "1.2.2"
+            info["expected_romfs_product"] = 1
+            info["compatible"] = True
         else:
             info["error"] = (
                 f"error: ExeFS has unsupported main Build ID {bid[:16]} "
-                f"(only Super Mario 3D World + Bowser's Fury 1.0.0 is supported)"
+                f"(supported Super Mario 3D World + Bowser's Fury versions: 1.0.0 and 1.2.2)"
             )
         return info
 

@@ -40,28 +40,52 @@ void wait_submits_so_far(int site);
 
 namespace {
 
-// Verified main.bin (1.0.0) offsets:
-//   al::GameFrameworkNx::procFrame_        : 0x964e80 (virtual, vtable +0xe8)
-//   sead::ControllerMgr::calc              : 0x72fff0 (virtual, vtable +0xb0)
-//   GameSystem::movement                   : 0x412f00 (virtual, vtable +0x20)
-//   al::ModelDrawer*::draw                 : 11 virtual draw methods (all call ModelDrawer::isDraw 0x870510)
-//   al::LiveActorKit::clearGraphicsRequest : 0x82c080
-//   al::LiveActorKit::updateGraphics       : 0x82c090
-//   al::LiveActorKit::preDrawGraphics      : 0x82c0e0
-//   nn::g3d::ModelObj::CalculateSkeleton   : 0x6d4e50
-//   nn::g3d::ModelObj::CalculateShape      : 0x6d5000
-constexpr uint64_t kOffProcFrame = 0x964e80;
-constexpr uint64_t kOffControllerMgrCalc = 0x72fff0;
-constexpr uint64_t kOffGameSystemMovement = 0x412f00;
-constexpr uint64_t kOffModelDrawerDraws[] = {
-    0x86ead0, 0x870a20, 0x870d00, 0x870fe0, 0x871180, 0x8717c0,
-    0x871c60, 0x872180, 0x8724e0, 0x9755b0, 0x975ba0,
+struct GameOffsets {
+    const char* version;
+    uint64_t proc_frame;
+    uint64_t controller_mgr_calc;
+    uint64_t game_system_movement;
+    uint64_t model_drawer_draws[11];
+    uint64_t live_actor_kit_clear_graphics;
+    uint64_t live_actor_kit_update_graphics;
+    uint64_t live_actor_kit_pre_draw_graphics;
+    uint64_t model_calc_skeleton;
+    uint64_t model_calc_shape;
+    uint64_t camera_lerp_ro;
+    uint64_t camera_speed_ro;
 };
-constexpr uint64_t kOffLiveActorKitClearGraphics = 0x82c080;
-constexpr uint64_t kOffLiveActorKitUpdateGraphics = 0x82c090;
-constexpr uint64_t kOffLiveActorKitPreDrawGraphics = 0x82c0e0;
-constexpr uint64_t kOffModelCalcSkeleton = 0x6d4e50;
-constexpr uint64_t kOffModelCalcShape = 0x6d5000;
+
+constexpr GameOffsets kOffsets100 = {
+    "1.0.0",
+    0x964e80,
+    0x72fff0,
+    0x412f00,
+    {0x86ead0, 0x870a20, 0x870d00, 0x870fe0, 0x871180, 0x8717c0, 0x871c60, 0x872180, 0x8724e0, 0x9755b0, 0x975ba0},
+    0x82c080,
+    0x82c090,
+    0x82c0e0,
+    0x6d4e50,
+    0x6d5000,
+    0xd9fb08,
+    0x1070218,
+};
+
+constexpr GameOffsets kOffsets122 = {
+    "1.2.2",
+    0x96bd40,
+    0x735e40,
+    0x418930,
+    {0x874c10, 0x876b60, 0x876e40, 0x877120, 0x8772c0, 0x877900, 0x877d40, 0x878260, 0x8785c0, 0x97c4a0, 0x97ca90},
+    0x831fa0,
+    0x831fb0,
+    0x832000,
+    0x6dac70,
+    0x6dae20,
+    0xda7468,
+    0x1077b84,
+};
+
+const GameOffsets* g_off = &kOffsets100;
 
 constexpr uint64_t kTickNs = 16'666'667ull;  // 60 Hz logic tick
 constexpr float kTeleportDistSq = 1000.0f * 1000.0f;  // 10 m in SM3DW world units (100 units = 1 m)
@@ -71,7 +95,7 @@ uint64_t g_main_base = 0;
 Fn g_orig_proc_frame = nullptr;
 Fn g_orig_controller_calc = nullptr;
 Fn g_orig_game_system_movement = nullptr;
-Fn g_orig_model_drawer_draws[std::size(kOffModelDrawerDraws)]{};
+Fn g_orig_model_drawer_draws[11]{};
 Fn g_fn_clear_graphics = nullptr;
 Fn g_fn_update_graphics = nullptr;
 Fn g_fn_pre_draw_graphics = nullptr;
@@ -675,22 +699,22 @@ void patch_camera_constants() {
         for (size_t i = 0; i < n; ++i) st<float>(addr + i * 4, vals[i]);
     };
 
-    // 0xd9fb08: camera angle lerp factors (default 0.70f, 0.10f -> 1.0f, 1.0f for zero smoothing delay).
-    const float l0 = ld<float>(g_main_base + 0xd9fb08);
-    const float l1 = ld<float>(g_main_base + 0xd9fb0c);
+    // 0xd9fb08 (1.0.0) / 0xda7468 (1.2.2): camera angle lerp factors (0.70f, 0.10f -> 1.0f, 1.0f).
+    const float l0 = ld<float>(g_main_base + g_off->camera_lerp_ro);
+    const float l1 = ld<float>(g_main_base + g_off->camera_lerp_ro + 4);
     bool patched_lerp = false;
     if (std::fabs(l0 - 0.70f) < 0.01f && std::fabs(l1 - 0.10f) < 0.01f) {
         const float one[2] = {1.0f, 1.0f};
-        write_floats(g_main_base + 0xd9fb08, one, 2);
+        write_floats(g_main_base + g_off->camera_lerp_ro, one, 2);
         patched_lerp = true;
     }
 
-    // 0x1070218: camera speed multipliers (default 0.44, 0.72, 1.0, 1.27, 1.55 -> 4x for mouse).
-    const float s2 = ld<float>(g_main_base + 0x1070220);
+    // 0x1070218 (1.0.0) / 0x1077b84 (1.2.2): camera speed multipliers (0.44..1.55 -> 4x).
+    const float s2 = ld<float>(g_main_base + g_off->camera_speed_ro + 8);
     bool patched_speed = false;
     if (std::fabs(s2 - 1.0f) < 0.01f) {
         const float fast[5] = {1.76f, 2.88f, 4.00f, 5.08f, 6.20f};
-        write_floats(g_main_base + 0x1070218, fast, 5);
+        write_floats(g_main_base + g_off->camera_speed_ro, fast, 5);
         patched_speed = true;
     }
     log("sm3dw: camera mouse patch lerp=%d (was %.2f,%.2f) speed=%d (was %.2f)",
@@ -702,28 +726,29 @@ void install_high_fps_hooks() {
     if (!main_info) return;
     const LoadedModule* lm = module_at(main_info->base);
     if (!lm) return;
+    g_off = (main_info->text_size == 0x9c4a90 && main_info->ro_size == 0x8a2e84) ? &kOffsets122 : &kOffsets100;
     g_main_base = lm->base;
-    g_fn_clear_graphics = lm->table[kOffLiveActorKitClearGraphics / 4];
-    g_fn_update_graphics = lm->table[kOffLiveActorKitUpdateGraphics / 4];
-    g_fn_pre_draw_graphics = lm->table[kOffLiveActorKitPreDrawGraphics / 4];
-    g_fn_model_calc_skeleton = lm->table[kOffModelCalcSkeleton / 4];
-    g_fn_model_calc_shape = lm->table[kOffModelCalcShape / 4];
+    g_fn_clear_graphics = lm->table[g_off->live_actor_kit_clear_graphics / 4];
+    g_fn_update_graphics = lm->table[g_off->live_actor_kit_update_graphics / 4];
+    g_fn_pre_draw_graphics = lm->table[g_off->live_actor_kit_pre_draw_graphics / 4];
+    g_fn_model_calc_skeleton = lm->table[g_off->model_calc_skeleton / 4];
+    g_fn_model_calc_shape = lm->table[g_off->model_calc_shape / 4];
 
-    const bool ok1 = install_hook(lm, kOffProcFrame, &hook_proc_frame, g_orig_proc_frame);
-    const bool ok2 = install_hook(lm, kOffControllerMgrCalc, &hook_controller_calc, g_orig_controller_calc);
-    const bool ok3 = install_hook(lm, kOffGameSystemMovement, &hook_game_system_movement, g_orig_game_system_movement);
+    const bool ok1 = install_hook(lm, g_off->proc_frame, &hook_proc_frame, g_orig_proc_frame);
+    const bool ok2 = install_hook(lm, g_off->controller_mgr_calc, &hook_controller_calc, g_orig_controller_calc);
+    const bool ok3 = install_hook(lm, g_off->game_system_movement, &hook_game_system_movement, g_orig_game_system_movement);
     int model_ok = 0;
-    for (size_t i = 0; i < std::size(kOffModelDrawerDraws); ++i) {
-        if (install_hook(lm, kOffModelDrawerDraws[i], kModelDrawerHooks[i], g_orig_model_drawer_draws[i]))
+    for (size_t i = 0; i < std::size(g_off->model_drawer_draws); ++i) {
+        if (install_hook(lm, g_off->model_drawer_draws[i], kModelDrawerHooks[i], g_orig_model_drawer_draws[i]))
             ++model_ok;
     }
     const bool ok4 = model_ok > 0;
     g_hooks_installed = ok1 && ok2 && ok3 && ok4;
     plat::set_direct_mouse_camera(false);
     patch_camera_constants();
-    log("sm3dw: high-fps hooks %s (procFrame=%d ctrl=%d move=%d model=%d/%zu)",
-        g_hooks_installed ? "installed" : "FAILED", ok1 ? 1 : 0, ok2 ? 1 : 0, ok3 ? 1 : 0, model_ok,
-        std::size(kOffModelDrawerDraws));
+    log("sm3dw: high-fps hooks %s (v%s procFrame=%d ctrl=%d move=%d model=%d/%zu)",
+        g_hooks_installed ? "installed" : "FAILED", g_off->version, ok1 ? 1 : 0, ok2 ? 1 : 0, ok3 ? 1 : 0,
+        model_ok, std::size(g_off->model_drawer_draws));
 }
 
 }  // namespace

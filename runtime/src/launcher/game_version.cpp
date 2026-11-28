@@ -174,15 +174,21 @@ ExefsInfo inspect_exefs(const fs::path& dir) {
 
     if (is_sm3dw()) {
         static constexpr const char* kSm3dw100BuildId = "9F7EFC2FB9653E5CDE03030478F23EDA7D18EF44";
+        static constexpr const char* kSm3dw122BuildId = "635FE25C7CB69847F41B49F19CD9AA8942BF1B50";
         if (info.build_id == kSm3dw100BuildId) {
             info.compatible = true;
             info.version = "1.0.0";
             info.expected_romfs_product = 1;
             info.summary = "1.0.0 (Compatible)";
+        } else if (info.build_id == kSm3dw122BuildId) {
+            info.compatible = true;
+            info.version = "1.2.2";
+            info.expected_romfs_product = 1;
+            info.summary = "1.2.2 (Compatible)";
         } else {
             info.compatible = false;
             info.version = "Unknown";
-            info.summary = "Unsupported version (Build ID " + info.build_id.substr(0, 16) + " - only 1.0.0 is supported)";
+            info.summary = "Unsupported version (Build ID " + info.build_id.substr(0, 16) + " - supported: 1.0.0, 1.2.2)";
         }
         return info;
     }
