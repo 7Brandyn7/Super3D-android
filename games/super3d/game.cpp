@@ -24,6 +24,12 @@
 #include <cstring>
 #include <unordered_map>
 #include <vector>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 namespace nx {
 
@@ -515,6 +521,78 @@ void run_pre_draw_graphics(CPU& c, uint64_t kit) {
     if (light_impl) st<uint32_t>(light_impl + 0x174c, saved_light_idx);
 }
 
+void apply_direct_mouse_camera(uint64_t kit) {
+    int dx = 0, dy = 0;
+    float sens = 1.0f;
+    if (!kit || !plat::take_mouse_camera_delta(dx, dy, sens)) return;
+
+    static uint64_t s_last_log_ns = 0;
+    const uint64_t now_ns = plat::monotonic_ns();
+    const bool do_log = (now_ns - s_last_log_ns) >= 500'000'000ull;
+
+    const uint64_t cam_dir = ld<uint64_t>(kit + 0x28);
+    if (!cam_dir) {
+        if (do_log) { s_last_log_ns = now_ns; log("sm3dw: mouse camdx=%d dy=%d cam_dir=0", dx, dy); }
+        return;
+    }
+    const uint64_t flag_ptr = ld<uint64_t>(cam_dir + 0x48);
+    const uint8_t flag_e = flag_ptr ? ld<uint8_t>(flag_ptr + 0xe) : 0;
+    const uint64_t ctrl = ld<uint64_t>(cam_dir + 0x70);
+    const uint8_t ctrl_69 = ctrl ? ld<uint8_t>(ctrl + 0x69) : 0;
+    if (flag_e != 0 || !ctrl || ctrl_69 != 0) {
+        if (do_log) {
+            s_last_log_ns = now_ns;
+            log("sm3dw: mouse camdx=%d dy=%d skip flag_e=%u ctrl=%llx c69=%u",
+                dx, dy, flag_e, (unsigned long long)ctrl, ctrl_69);
+        }
+        return;
+    }
+
+    // Respect the game's camera inversion flags (ptr to uint8_t at +0x70 = H, +0x78 = V).
+    const uint64_t inv_h_ptr = ld<uint64_t>(ctrl + 0x70);
+    const uint64_t inv_v_ptr = ld<uint64_t>(ctrl + 0x78);
+    if (!inv_h_ptr || !inv_v_ptr) {
+        if (do_log) {
+            s_last_log_ns = now_ns;
+            log("sm3dw: mouse camdx=%d dy=%d inv_h=%llx inv_v=%llx",
+                dx, dy, (unsigned long long)inv_h_ptr, (unsigned long long)inv_v_ptr);
+        }
+        return;
+    }
+    const float inv_h = (ld<uint8_t>(inv_h_ptr) != 0) ? -1.0f : 1.0f;
+    const float inv_v = (ld<uint8_t>(inv_v_ptr) != 0) ? -1.0f : 1.0f;
+
+    // Direct 1:1 degrees per raw mouse count (0.18 deg/count @ 100%).
+    constexpr float kDegPerCount = 0.18f;
+    const float d_yaw = -float(dx) * kDegPerCount * sens * inv_h;
+    const float d_pitch = float(dy) * kDegPerCount * sens * inv_v;
+
+    const float v_step = ld<float>(ctrl + 0x38);
+    const float h_min = ld<float>(ctrl + 0x30);
+    const float h_max = ld<float>(ctrl + 0x34);
+    const float h_step = ld<float>(ctrl + 0x3c);
+
+    float target_v = ld<float>(ctrl + 0x48) + d_pitch;
+    if (v_step > 0.0f) target_v = std::clamp(target_v, -v_step, v_step);
+
+    float target_h = ld<float>(ctrl + 0x4c) + d_yaw;
+    const float h_lo = std::max(h_min, -h_step);
+    const float h_hi = std::min(h_max, h_step);
+    if (h_lo < h_hi) target_h = std::clamp(target_h, h_lo, h_hi);
+
+    // Update both target (+0x48/+0x4c) and current (+0x20/+0x24) so the 0.10 lerp has zero lag.
+    st<float>(ctrl + 0x48, target_v);
+    st<float>(ctrl + 0x20, target_v);
+    st<float>(ctrl + 0x4c, target_h);
+    st<float>(ctrl + 0x24, target_h);
+
+    if (do_log) {
+        s_last_log_ns = now_ns;
+        log("sm3dw: mouse dx=%d dy=%d sens=%.2f v=%.2f (step=%.1f) h=%.2f (lo=%.1f hi=%.1f)",
+            dx, dy, sens, target_v, v_step, target_h, h_lo, h_hi);
+    }
+}
+
 void hook_game_system_movement(CPU& c) {
     // Ensure the async NVN replay thread has finished reading the previous frame's guest UBOs
     // before restoring/mutating camera and skeleton matrices (gpu_present + pace_present still overlap).
@@ -545,6 +623,17 @@ void hook_game_system_movement(CPU& c) {
     }
 
     if (g_run_calc) {
+        if (kit) {
+            const uint64_t cam_dir = ld<uint64_t>(kit + 0x28);
+            const uint64_t poser = cam_dir ? ld<uint64_t>(cam_dir + 0x30) : 0;
+            const uint64_t name_ptr = poser ? ld<uint64_t>(poser + 8) : 0;
+            static uint64_t s_last_poser = 0;
+            if (poser && poser != s_last_poser) {
+                s_last_poser = poser;
+                const char* pname = name_ptr ? reinterpret_cast<const char*>(name_ptr) : "?";
+                log("sm3dw: active CameraPoser=%llx name=%s", (unsigned long long)poser, pname);
+            }
+        }
         const uint64_t t_m0 = plat::monotonic_ns();
         g_orig_game_system_movement(c);
         g_prof_move_ns += plat::monotonic_ns() - t_m0;
@@ -576,6 +665,38 @@ bool install_hook(const LoadedModule* lm, uint64_t off, Fn hook, Fn& orig) {
     return true;
 }
 
+void patch_camera_constants() {
+    if (!g_main_base) return;
+    auto write_floats = [](uint64_t addr, const float* vals, size_t n) {
+#ifdef _WIN32
+        DWORD old_prot = 0;
+        VirtualProtect(reinterpret_cast<void*>(addr), n * sizeof(float), PAGE_READWRITE, &old_prot);
+#endif
+        for (size_t i = 0; i < n; ++i) st<float>(addr + i * 4, vals[i]);
+    };
+
+    // 0xd9fb08: camera angle lerp factors (default 0.70f, 0.10f -> 1.0f, 1.0f for zero smoothing delay).
+    const float l0 = ld<float>(g_main_base + 0xd9fb08);
+    const float l1 = ld<float>(g_main_base + 0xd9fb0c);
+    bool patched_lerp = false;
+    if (std::fabs(l0 - 0.70f) < 0.01f && std::fabs(l1 - 0.10f) < 0.01f) {
+        const float one[2] = {1.0f, 1.0f};
+        write_floats(g_main_base + 0xd9fb08, one, 2);
+        patched_lerp = true;
+    }
+
+    // 0x1070218: camera speed multipliers (default 0.44, 0.72, 1.0, 1.27, 1.55 -> 4x for mouse).
+    const float s2 = ld<float>(g_main_base + 0x1070220);
+    bool patched_speed = false;
+    if (std::fabs(s2 - 1.0f) < 0.01f) {
+        const float fast[5] = {1.76f, 2.88f, 4.00f, 5.08f, 6.20f};
+        write_floats(g_main_base + 0x1070218, fast, 5);
+        patched_speed = true;
+    }
+    log("sm3dw: camera mouse patch lerp=%d (was %.2f,%.2f) speed=%d (was %.2f)",
+        patched_lerp ? 1 : 0, l0, l1, patched_speed ? 1 : 0, s2);
+}
+
 void install_high_fps_hooks() {
     const ModuleInfo* main_info = game_lib().main;
     if (!main_info) return;
@@ -598,6 +719,8 @@ void install_high_fps_hooks() {
     }
     const bool ok4 = model_ok > 0;
     g_hooks_installed = ok1 && ok2 && ok3 && ok4;
+    plat::set_direct_mouse_camera(false);
+    patch_camera_constants();
     log("sm3dw: high-fps hooks %s (procFrame=%d ctrl=%d move=%d model=%d/%zu)",
         g_hooks_installed ? "installed" : "FAILED", ok1 ? 1 : 0, ok2 ? 1 : 0, ok3 ? 1 : 0, model_ok,
         std::size(kOffModelDrawerDraws));

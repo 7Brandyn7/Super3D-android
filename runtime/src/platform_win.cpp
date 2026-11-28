@@ -543,7 +543,7 @@ static void apply_metrics_settings(const PcMenuState& state) {
 static void apply_input_bindings(const PcMenuState& state) {
     g_keyboard_separate.store(state.keyboard_separate);
     g_mouse_camera.store(state.mouse_camera, std::memory_order_relaxed);
-    g_mouse_sensitivity.store(std::clamp(state.mouse_sensitivity, 10, 300), std::memory_order_relaxed);
+    g_mouse_sensitivity.store(std::clamp(state.mouse_sensitivity, 10, 500), std::memory_order_relaxed);
     g_button_icons.store(std::clamp(state.button_icons, 0, 3));
     for (size_t slot = 0; slot < 4; ++slot) {
         g_pad_left_deadzone[slot].store(std::clamp(state.pad_left_deadzones[slot], 0, 34), std::memory_order_relaxed);
@@ -1312,10 +1312,21 @@ static std::atomic<int> g_mouse_cam_dx{0};
 static std::atomic<int> g_mouse_cam_dy{0};
 static std::atomic<bool> g_mouse_left_down{false};
 static std::atomic<bool> g_mouse_has_pos{false};
+static std::atomic<bool> g_raw_mouse_registered{false};
 
 static bool mouse_camera_active() {
     return g_mouse_camera.load(std::memory_order_relaxed) && g_window && g_window_focused.load(std::memory_order_relaxed) &&
            !overlay::is_open() && !overlay::wants_mouse() && !overlay::wants_keyboard() && !pc_menu_open();
+}
+
+static void ensure_raw_mouse(HWND h) {
+    if (g_raw_mouse_registered.exchange(true, std::memory_order_relaxed)) return;
+    RAWINPUTDEVICE rid{};
+    rid.usUsagePage = 0x01;  // HID_USAGE_PAGE_GENERIC
+    rid.usUsage = 0x02;      // HID_USAGE_GENERIC_MOUSE
+    rid.dwFlags = 0;
+    rid.hwndTarget = h;
+    RegisterRawInputDevices(&rid, 1, sizeof rid);
 }
 
 static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
@@ -1367,8 +1378,20 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         }
     }
     switch (msg) {
+        case WM_INPUT: {
+            if (!mouse_camera_active()) break;
+            RAWINPUT ri{};
+            UINT sz = sizeof ri;
+            if (GetRawInputData(reinterpret_cast<HRAWINPUT>(l), RID_INPUT, &ri, &sz, sizeof(RAWINPUTHEADER)) != UINT(-1) &&
+                ri.header.dwType == RIM_TYPEMOUSE && !(ri.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
+                g_mouse_cam_dx.fetch_add(int(ri.data.mouse.lLastX), std::memory_order_relaxed);
+                g_mouse_cam_dy.fetch_add(int(ri.data.mouse.lLastY), std::memory_order_relaxed);
+            }
+            return DefWindowProcW(h, msg, w, l);
+        }
         case WM_SETCURSOR:
             if (LOWORD(l) == HTCLIENT && mouse_camera_active()) {
+                ensure_raw_mouse(h);
                 SetCursor(nullptr);
                 return TRUE;
             }
@@ -1376,13 +1399,12 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         case WM_MOUSEMOVE: {
             const int mx = GET_X_LPARAM(l), my = GET_Y_LPARAM(l);
             if (mouse_camera_active()) {
+                ensure_raw_mouse(h);
                 RECT client{};
                 if (GetClientRect(h, &client)) {
                     const int cx = (client.right - client.left) / 2;
                     const int cy = (client.bottom - client.top) / 2;
                     if (mx != cx || my != cy) {
-                        g_mouse_cam_dx.fetch_add(mx - cx, std::memory_order_relaxed);
-                        g_mouse_cam_dy.fetch_add(my - cy, std::memory_order_relaxed);
                         POINT pt{cx, cy};
                         ClientToScreen(h, &pt);
                         SetCursorPos(pt.x, pt.y);
@@ -2274,6 +2296,27 @@ ButtonPromptConfig button_prompt_config() {
     }
     return cfg;
 }
+static std::atomic<bool> g_direct_mouse_camera{false};
+
+void set_direct_mouse_camera(bool enabled) {
+    g_direct_mouse_camera.store(enabled, std::memory_order_relaxed);
+}
+
+bool take_mouse_camera_delta(int& dx, int& dy, float& sensitivity) {
+    if (!mouse_camera_active()) {
+        g_mouse_cam_dx.store(0, std::memory_order_relaxed);
+        g_mouse_cam_dy.store(0, std::memory_order_relaxed);
+        dx = 0;
+        dy = 0;
+        sensitivity = 1.0f;
+        return false;
+    }
+    dx = g_mouse_cam_dx.exchange(0, std::memory_order_relaxed);
+    dy = g_mouse_cam_dy.exchange(0, std::memory_order_relaxed);
+    sensitivity = float(std::clamp(g_mouse_sensitivity.load(std::memory_order_relaxed), 10, 500)) / 100.0f;
+    return dx != 0 || dy != 0;
+}
+
 void read_pad(PadState& p) {
     PadState mapped{};
     read_pad_player(0, mapped);
@@ -2282,22 +2325,26 @@ void read_pad(PadState& p) {
     if (mapped.ly) p.ly = mapped.ly;
     if (mapped.rx) p.rx = mapped.rx;
     if (mapped.ry) p.ry = mapped.ry;
-    static float cam_vx = 0.0f, cam_vy = 0.0f;
-    if (mouse_camera_active()) {
+    static int32_t hold_rx = 0, hold_ry = 0;
+    static uint64_t hold_until_ns = 0;
+    if (!g_direct_mouse_camera.load(std::memory_order_relaxed) && mouse_camera_active()) {
+        const uint64_t now = monotonic_ns();
         const int dx = g_mouse_cam_dx.exchange(0, std::memory_order_relaxed);
         const int dy = g_mouse_cam_dy.exchange(0, std::memory_order_relaxed);
-        const float sens = float(std::clamp(g_mouse_sensitivity.load(std::memory_order_relaxed), 10, 300)) / 100.0f;
-        const float scale = (float(kStickMax) / 28.0f) * sens;
-        cam_vx = cam_vx * 0.45f + float(dx) * scale;
-        cam_vy = cam_vy * 0.45f - float(dy) * scale;
-        if (std::abs(cam_vx) < 120.0f) cam_vx = 0.0f;
-        if (std::abs(cam_vy) < 120.0f) cam_vy = 0.0f;
-        const int32_t mrx = int32_t(std::clamp(cam_vx, float(-kStickMax), float(kStickMax)));
-        const int32_t mry = int32_t(std::clamp(cam_vy, float(-kStickMax), float(kStickMax)));
-        if (mrx != 0) p.rx = int32_t(std::clamp(int64_t(p.rx) + mrx, int64_t(-kStickMax), int64_t(kStickMax)));
-        if (mry != 0) p.ry = int32_t(std::clamp(int64_t(p.ry) + mry, int64_t(-kStickMax), int64_t(kStickMax)));
+        if (dx != 0 || dy != 0) {
+            const float sens = float(std::clamp(g_mouse_sensitivity.load(std::memory_order_relaxed), 10, 500)) / 100.0f;
+            const float dlen = std::sqrt(float(dx) * float(dx) + float(dy) * float(dy));
+            const float scale = (float(kStickMax) / 2.5f) * sens;
+            constexpr float kMinStick = float(kStickMax) * 0.45f;
+            const float out_mag = std::min(float(kStickMax), kMinStick + dlen * scale);
+            p.rx = int32_t(std::clamp(int64_t(p.rx) + std::lround((float(dx) / dlen) * out_mag), int64_t(-kStickMax), int64_t(kStickMax)));
+            p.ry = int32_t(std::clamp(int64_t(p.ry) + std::lround((-float(dy) / dlen) * out_mag), int64_t(-kStickMax), int64_t(kStickMax)));
+        }
+        hold_rx = hold_ry = 0;
+        hold_until_ns = 0;
     } else {
-        cam_vx = cam_vy = 0.0f;
+        hold_rx = hold_ry = 0;
+        hold_until_ns = 0;
         g_mouse_cam_dx.store(0, std::memory_order_relaxed);
         g_mouse_cam_dy.store(0, std::memory_order_relaxed);
     }

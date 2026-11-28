@@ -388,6 +388,8 @@ void GetSixAxisSensorStates(CPU& c) {
 
     static std::atomic<int64_t> sample[4]{};
     static uint64_t last_ns[4]{};
+    // Unit quaternion (w, x, y, z) per player for drift-free 6-DOF orientation.
+    static float quat[4][4] = {{1, 0, 0, 0}, {1, 0, 0, 0}, {1, 0, 0, 0}, {1, 0, 0, 0}};
     static float angle[4][3]{};
     const uint64_t now = monotonic_ns();
     const uint64_t prev = last_ns[player];
@@ -401,14 +403,46 @@ void GetSixAxisSensorStates(CPU& c) {
 #endif
     for (int i = 0; i < 3; ++i) angle[player][i] += sa.gyro[i] * dt_s;
 
-    // Simple orientation basis from integrated yaw/pitch/roll (turns -> radians).
+    // Integrate angular velocity (turns/s -> rad/s) via quaternion.
     constexpr float kTwoPi = 6.28318530718f;
-    const float rx = angle[player][0] * kTwoPi;
-    const float ry = angle[player][1] * kTwoPi;
-    const float rz = angle[player][2] * kTwoPi;
-    const float cx = std::cos(rx), sx = std::sin(rx);
-    const float cy = std::cos(ry), sy = std::sin(ry);
-    const float cz = std::cos(rz), sz = std::sin(rz);
+    float qw = quat[player][0], qx = quat[player][1], qy = quat[player][2], qz = quat[player][3];
+    const float wx = sa.gyro[0] * kTwoPi * 0.5f * dt_s;
+    const float wy = sa.gyro[1] * kTwoPi * 0.5f * dt_s;
+    const float wz = sa.gyro[2] * kTwoPi * 0.5f * dt_s;
+    const float nqw = qw - qx * wx - qy * wy - qz * wz;
+    const float nqx = qx + qw * wx + qy * wz - qz * wy;
+    const float nqy = qy + qw * wy - qx * wz + qz * wx;
+    const float nqz = qz + qw * wz + qx * wy - qy * wx;
+    qw = nqw; qx = nqx; qy = nqy; qz = nqz;
+
+    float qlen = std::sqrt(qw * qw + qx * qx + qy * qy + qz * qz);
+    if (qlen > 1e-6f) { qw /= qlen; qx /= qlen; qy /= qlen; qz /= qlen; }
+    else { qw = 1.0f; qx = qy = qz = 0.0f; }
+
+    // Complementary filter: gently align sensor-local gravity (-Z) with measured accel.
+    const float alen = std::sqrt(sa.accel[0] * sa.accel[0] + sa.accel[1] * sa.accel[1] + sa.accel[2] * sa.accel[2]);
+    if (alen > 0.5f && alen < 1.5f) {
+        // Measured up vector in sensor frame = -accel / alen; world up = (0, 0, 1).
+        const float ux = -sa.accel[0] / alen;
+        const float uy = -sa.accel[1] / alen;
+        const float uz = -sa.accel[2] / alen;
+        // Predicted up in sensor frame = third row of R^T = (2(xz - wy), 2(yz + wx), 1 - 2(xx + yy)).
+        const float px = 2.0f * (qx * qz - qw * qy);
+        const float py = 2.0f * (qy * qz + qw * qx);
+        const float pz = 1.0f - 2.0f * (qx * qx + qy * qy);
+        // Cross product (predicted x measured) gives small correction rotation in sensor frame.
+        constexpr float kAccelGain = 0.03f;
+        const float cx = (py * uz - pz * uy) * kAccelGain;
+        const float cy = (pz * ux - px * uz) * kAccelGain;
+        const float cz = (px * uy - py * ux) * kAccelGain;
+        const float cqw = qw - qx * cx - qy * cy - qz * cz;
+        const float cqx = qx + qw * cx + qy * cz - qz * cy;
+        const float cqy = qy + qw * cy - qx * cz + qz * cx;
+        const float cqz = qz + qw * cz + qx * cy - qy * cx;
+        qlen = std::sqrt(cqw * cqw + cqx * cqx + cqy * cqy + cqz * cqz);
+        if (qlen > 1e-6f) { qw = cqw / qlen; qx = cqx / qlen; qy = cqy / qlen; qz = cqz / qlen; }
+    }
+    quat[player][0] = qw; quat[player][1] = qx; quat[player][2] = qy; quat[player][3] = qz;
 
     std::memset(reinterpret_cast<void*>(out), 0, 0x60);
     st<int64_t>(out + 0x00, dt_ns);
@@ -416,16 +450,16 @@ void GetSixAxisSensorStates(CPU& c) {
     for (int i = 0; i < 3; ++i) st<float>(out + 0x10 + size_t(i) * 4, sa.accel[i]);
     for (int i = 0; i < 3; ++i) st<float>(out + 0x1c + size_t(i) * 4, sa.gyro[i]);
     for (int i = 0; i < 3; ++i) st<float>(out + 0x28 + size_t(i) * 4, angle[player][i]);
-    // 3x3 direction matrix (R = Rz * Rx * Ry)
-    st<float>(out + 0x34, cz * cy - sz * sx * sy);
-    st<float>(out + 0x38, sz * cy + cz * sx * sy);
-    st<float>(out + 0x3c, -cx * sy);
-    st<float>(out + 0x40, -sz * cx);
-    st<float>(out + 0x44, cz * cx);
-    st<float>(out + 0x48, sx);
-    st<float>(out + 0x4c, cz * sy + sz * sx * cy);
-    st<float>(out + 0x50, sz * sy - cz * sx * cy);
-    st<float>(out + 0x54, cx * cy);
+    // 3x3 direction matrix from quaternion (columns = sensor X, Y, Z axes in world frame).
+    st<float>(out + 0x34, 1.0f - 2.0f * (qy * qy + qz * qz));
+    st<float>(out + 0x38, 2.0f * (qx * qy + qw * qz));
+    st<float>(out + 0x3c, 2.0f * (qx * qz - qw * qy));
+    st<float>(out + 0x40, 2.0f * (qx * qy - qw * qz));
+    st<float>(out + 0x44, 1.0f - 2.0f * (qx * qx + qz * qz));
+    st<float>(out + 0x48, 2.0f * (qy * qz + qw * qx));
+    st<float>(out + 0x4c, 2.0f * (qx * qz + qw * qy));
+    st<float>(out + 0x50, 2.0f * (qy * qz - qw * qx));
+    st<float>(out + 0x54, 1.0f - 2.0f * (qx * qx + qy * qy));
     st<uint32_t>(out + 0x58, sa.connected ? 1u : 0u);
     c.x[0] = 1;
 }

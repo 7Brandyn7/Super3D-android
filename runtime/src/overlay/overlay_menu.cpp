@@ -1495,7 +1495,7 @@ void controls(MenuContext& c, const Labels& l) {
     if (rows::toggle("Mouse camera", &s.mouse_camera, kDefaults.mouse_camera,
                      "Use mouse movement to control the camera (right stick). Press F1 to release the cursor."))
         settings_changed(true);
-    if (rows::integer("Mouse sensitivity", &s.mouse_sensitivity, 10, 300, 10, kDefaults.mouse_sensitivity, "%d%%",
+    if (rows::integer("Mouse sensitivity", &s.mouse_sensitivity, 10, 500, 10, kDefaults.mouse_sensitivity, "%d%%",
                       "Camera speed when Mouse camera is enabled."))
         settings_changed(true);
 #endif
