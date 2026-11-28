@@ -313,7 +313,7 @@ def recomplauncher_json(version):
              "defaults": {"low_vram_profile": "0"}},
         ],
         "saves": ["{install}/data/user/save"],
-        "folders": {"logs": "{install}/data"},
+        "folders": {"logs": [{"path": "{install}/data"}]},
         "exit_codes": {"0": "ok", "1": "Super3D stopped with an error: its log is data/nx.log"},
         "requires": ["start", "settings.ini", "settings.choices", "files.folder"],
     }
