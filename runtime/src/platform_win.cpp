@@ -98,10 +98,12 @@ void start_thread(ThreadFn fn, void* arg, size_t stack_size) {
 void exit_thread() { ExitThread(0); }
 void exit_process(int code) {
     nx::nvn::flush_pipeline_cache();
-    std::fflush(stderr);  // log_line buffers redirected stderr to avoid periodic render-thread stalls.
+    nx::flush_log();
+    std::fflush(nullptr);  // ExitProcess bypasses CRT teardown: flush logs and the final partial frame trace.
     ExitProcess(UINT(code));
 }
 void sleep_ns(int64_t ns) {
+    if (ns <= 0) return;
     // Request 1 ms Windows timer resolution once so waitable timers and scheduler wakeups have minimal jitter.
     static const bool timer_res_ok = [] {
         if (HMODULE winmm = LoadLibraryW(L"winmm.dll")) {
@@ -119,7 +121,7 @@ void sleep_ns(int64_t ns) {
     thread_local HANDLE timer =
         CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
     LARGE_INTEGER due;
-    due.QuadPart = -(ns / 100);  // relative, in 100 ns
+    due.QuadPart = -std::max<int64_t>(1, ns / 100);  // relative, in 100 ns (never absolute zero)
     if (!timer || !SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) {
         std::this_thread::sleep_for(std::chrono::nanoseconds(ns));
         return;
@@ -1531,6 +1533,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         case WM_CLOSE:
             log("window closed");
             nx::nvn::flush_pipeline_cache();
+            nx::flush_log();
+            std::fflush(nullptr);
             ExitProcess(0);
         case WM_KEYDOWN:
             if (!overlay::capturing_key()) {
