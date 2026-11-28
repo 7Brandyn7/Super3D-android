@@ -1499,6 +1499,12 @@ void controls(MenuContext& c, const Labels& l) {
                       "Camera speed when Mouse camera is enabled."))
         settings_changed(true);
 #endif
+    if (rows::integer("Camera sensitivity", &s.camera_sensitivity, 25, 300, 25, kDefaults.camera_sensitivity, "%d%%",
+                      "In-game camera rotation speed multiplier (Bowser's Fury / right stick)."))
+        settings_changed(true);
+    if (rows::integer("Field of view", &s.fov_scale, 80, 150, 5, kDefaults.fov_scale, "%d%%",
+                      "Adjusts the 3D camera field of view in both 3D World and Bowser's Fury."))
+        settings_changed(true);
     const auto device_names = plat::controller_names();
     std::array<std::string, 4> device_labels;
     const char* options[7] = {t.automatic, t.none, t.keyboard, nullptr, nullptr, nullptr, nullptr};
@@ -1663,6 +1669,8 @@ void controls(MenuContext& c, const Labels& l) {
             s.keyboard_separate = kDefaults.keyboard_separate;
             s.mouse_camera = kDefaults.mouse_camera;
             s.mouse_sensitivity = kDefaults.mouse_sensitivity;
+            s.camera_sensitivity = kDefaults.camera_sensitivity;
+            s.fov_scale = kDefaults.fov_scale;
             s.player_devices = kDefaults.player_devices;
             s.controller_preset = kDefaults.controller_preset;
             s.pad_presets = kDefaults.pad_presets;

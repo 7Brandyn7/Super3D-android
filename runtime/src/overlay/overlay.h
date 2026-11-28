@@ -45,6 +45,10 @@ bool wiiu_physics();
 void set_wiiu_physics(bool on);
 bool analog_360();
 void set_analog_360(bool on);
+int camera_sensitivity();
+void set_camera_sensitivity(int pct);
+int fov_scale();
+void set_fov_scale(int pct);
 void set_theme_index(int index);
 void init(const Host& host, const Settings& s);  // before the first frame
 void sync(const Settings& s);                    // the platform changed settings itself (F11, window resize)

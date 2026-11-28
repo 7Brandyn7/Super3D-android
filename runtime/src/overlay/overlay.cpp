@@ -444,6 +444,20 @@ void set_analog_360(bool on) {
     settings_changed(true);
 }
 
+int camera_sensitivity() { return std::clamp(g_settings.camera_sensitivity, 25, 300); }
+
+void set_camera_sensitivity(int pct) {
+    g_settings.camera_sensitivity = std::clamp(pct, 25, 300);
+    settings_changed(true);
+}
+
+int fov_scale() { return std::clamp(g_settings.fov_scale, 80, 150); }
+
+void set_fov_scale(int pct) {
+    g_settings.fov_scale = std::clamp(pct, 80, 150);
+    settings_changed(true);
+}
+
 void set_theme_index(int index) {
     const int clamped = std::clamp(index, 0, ui::theme_count() - 1);
     ui::set_theme(clamped);

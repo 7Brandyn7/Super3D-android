@@ -64,6 +64,8 @@ struct Settings {
     std::array<int, 4> pad_right_deadzones{16, 16, 16, 16};  // per-pad right stick deadzone, percent (0..34)
     bool mouse_camera = false;     // use mouse movement to control the camera (right stick)
     int mouse_sensitivity = 100;   // mouse camera sensitivity, percent (10..300)
+    int camera_sensitivity = 100;  // in-game camera speed multiplier, percent (25..300)
+    int fov_scale = 100;           // field of view multiplier, percent (80..150)
     bool wiiu_physics = false;     // restore original Wii U movement & physics (PlayerConstOld)
     bool analog_360 = false;       // disable 8-way stick snapping in 3D World
     int vsync = 1;             // 0 On (FIFO), 1 Fast (MAILBOX, else IMMEDIATE: the default), 2 Adaptive (FIFO_RELAXED), 3 Off

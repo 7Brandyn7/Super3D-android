@@ -1556,6 +1556,14 @@ void page_settings() {
     int aspect = overlay::aspect_ratio();
     if (rows::choice(kAspectText[lang][0], &aspect, aspect_names, 4, 0, kAspectText[lang][1]))
         overlay::set_aspect_ratio(aspect);
+    int cam_sens = overlay::camera_sensitivity();
+    if (rows::integer("Camera sensitivity", &cam_sens, 25, 300, 25, 100, "%d%%",
+                      "In-game camera rotation speed multiplier (Bowser's Fury / right stick)."))
+        overlay::set_camera_sensitivity(cam_sens);
+    int fov = overlay::fov_scale();
+    if (rows::integer("Field of view", &fov, 80, 150, 5, 100, "%d%%",
+                      "Adjusts the 3D camera field of view in both 3D World and Bowser's Fury."))
+        overlay::set_fov_scale(fov);
     if (rows::action(lt(LtOpenSettings), "", "Display, graphics, audio, controls and the overlay: the same settings as "
                                           "the in-game menu (F1, or Minus + Plus held). Saved in pc-settings.ini.",
                      true, true))

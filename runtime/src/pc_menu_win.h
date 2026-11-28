@@ -86,6 +86,8 @@ struct PcMenuState {
     std::array<int, 4> pad_right_deadzones{16, 16, 16, 16};  // per-pad right stick deadzone, percent (0..34)
     bool mouse_camera = false;
     int mouse_sensitivity = 100;
+    int camera_sensitivity = 100;
+    int fov_scale = 100;
     bool wiiu_physics = false;
     bool analog_360 = false;
     std::array<int, kPcControlCount> keyboard_bindings = {

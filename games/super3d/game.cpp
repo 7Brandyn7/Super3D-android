@@ -54,10 +54,14 @@ struct GameOffsets {
     uint64_t model_calc_shape;
     uint64_t camera_lerp_ro;
     uint64_t camera_speed_ro;
+    uint64_t bf_camera_speed_ro;
     uint64_t wiiu_physics_bss;
     uint64_t stick_snap_11_ro;
     uint64_t stick_snap_18_ro;
     uint64_t player_actor_movement;
+    uint64_t proj_set;
+    uint64_t proj_update;
+    uint64_t camera_director_execute;
 };
 
 constexpr GameOffsets kOffsets100 = {
@@ -73,10 +77,14 @@ constexpr GameOffsets kOffsets100 = {
     0x6d5000,
     0xd9fb08,
     0x1070218,
+    0xda0220,
     0x1a09d98,
     0xd9ec24,
     0xd9ee80,
     0x89e80,
+    0x9979a0,
+    0x997730,
+    0x9140f0,
 };
 
 constexpr GameOffsets kOffsets122 = {
@@ -92,10 +100,14 @@ constexpr GameOffsets kOffsets122 = {
     0x6dae20,
     0xda7468,
     0x1077b84,
+    0xda7b9c,
     0x1a11ee8,
     0xda657c,
     0xda67d8,
     0x8a810,
+    0x99e960,
+    0x99e6f0,
+    0x91a960,
 };
 
 const GameOffsets* g_off = &kOffsets100;
@@ -109,12 +121,15 @@ Fn g_orig_proc_frame = nullptr;
 Fn g_orig_controller_calc = nullptr;
 Fn g_orig_game_system_movement = nullptr;
 Fn g_orig_player_actor_movement = nullptr;
+Fn g_orig_camera_director_execute = nullptr;
 Fn g_orig_model_drawer_draws[11]{};
 Fn g_fn_clear_graphics = nullptr;
 Fn g_fn_update_graphics = nullptr;
 Fn g_fn_pre_draw_graphics = nullptr;
 Fn g_fn_model_calc_skeleton = nullptr;
 Fn g_fn_model_calc_shape = nullptr;
+Fn g_fn_proj_set = nullptr;
+Fn g_fn_proj_update = nullptr;
 
 bool g_hooks_installed = false;
 bool g_run_calc = true;
@@ -631,6 +646,64 @@ void apply_direct_mouse_camera(uint64_t kit) {
     }
 }
 
+void apply_camera_sensitivity() {
+    if (!g_main_base || !g_off || !g_off->camera_speed_ro) return;
+    const int pct = overlay::camera_sensitivity();
+    static int s_last_pct = -1;
+    if (s_last_pct == pct) return;
+    s_last_pct = pct;
+    const float mult = (pct <= 100) ? (float(pct) / 100.0f) : (1.0f + float(pct - 100) * 0.03f);
+    const float fast[5] = {1.76f * mult, 2.88f * mult, 4.00f * mult, 5.08f * mult, 6.20f * mult};
+    const float bf_fast[3] = {1.30f * mult, 1.80f * mult, 2.30f * mult};
+#ifdef _WIN32
+    DWORD old_prot = 0;
+    VirtualProtect(reinterpret_cast<void*>(g_main_base + g_off->camera_speed_ro), 40, PAGE_READWRITE, &old_prot);
+    if (g_off->bf_camera_speed_ro) {
+        VirtualProtect(reinterpret_cast<void*>(g_main_base + g_off->bf_camera_speed_ro), 12, PAGE_READWRITE, &old_prot);
+    }
+#endif
+    for (size_t i = 0; i < 5; ++i) {
+        st<float>(g_main_base + g_off->camera_speed_ro + i * 4, fast[i]);
+        st<float>(g_main_base + g_off->camera_speed_ro + 20 + i * 4, fast[i]);
+    }
+    if (g_off->bf_camera_speed_ro) {
+        for (size_t i = 0; i < 3; ++i) {
+            st<float>(g_main_base + g_off->bf_camera_speed_ro + i * 4, bf_fast[i]);
+        }
+    }
+    log("sm3dw: camera_sensitivity=%d%% (mult=%.2f, bf=%.2f, s2=%.2f)", pct, mult, bf_fast[1], fast[2]);
+}
+
+void hook_camera_director_execute(CPU& c) {
+    const uint64_t cam_mgr = c.x[0];
+    g_orig_camera_director_execute(c);
+    const int fov_pct = overlay::fov_scale();
+    if (fov_pct == 100 || cam_mgr < 0x100000000ull || !g_fn_proj_set || !g_fn_proj_update) return;
+    const uint64_t view_arr = ld<uint64_t>(cam_mgr + 0x28);
+    const uint64_t view0 = (view_arr >= 0x100000000ull) ? ld<uint64_t>(view_arr) : 0;
+    const uint64_t proj = (view0 >= 0x100000000ull) ? ld<uint64_t>(view0 + 0xb8) : 0;
+    if (proj < 0x100000000ull) return;
+    const float znear = ld<float>(proj + 0x1c8);
+    const float zfar = ld<float>(proj + 0x1d4);
+    const float fovy = ld<float>(proj + 0x1d8);
+    const float aspect = ld<float>(proj + 0x1e0);
+    if (fovy <= 0.01f || aspect <= 0.01f) return;
+    const float new_fovy = std::clamp(fovy * (float(fov_pct) / 100.0f), 0.15f, 2.20f);
+
+    const uint64_t saved_x0 = c.x[0];
+    const V128 saved_v[4] = {c.v[0], c.v[1], c.v[2], c.v[3]};
+    c.x[0] = proj;
+    c.v[0] = vzero(); c.v[0].f32[0] = znear;
+    c.v[1] = vzero(); c.v[1].f32[0] = zfar;
+    c.v[2] = vzero(); c.v[2].f32[0] = new_fovy;
+    c.v[3] = vzero(); c.v[3].f32[0] = aspect;
+    g_fn_proj_set(c);
+    c.x[0] = proj;
+    g_fn_proj_update(c);
+    c.x[0] = saved_x0;
+    for (int i = 0; i < 4; ++i) c.v[i] = saved_v[i];
+}
+
 void hook_game_system_movement(CPU& c) {
     // Ensure the async NVN replay thread has finished reading the previous frame's guest UBOs
     // before restoring/mutating camera and skeleton matrices (gpu_present + pace_present still overlap).
@@ -697,6 +770,7 @@ void hook_game_system_movement(CPU& c) {
             }
         }
         const uint64_t t_m0 = plat::monotonic_ns();
+        apply_camera_sensitivity();
         g_orig_game_system_movement(c);
         g_prof_move_ns += plat::monotonic_ns() - t_m0;
         if (kit) g_last_ticked_kit = kit;
@@ -747,12 +821,12 @@ void patch_camera_constants() {
         patched_lerp = true;
     }
 
-    // 0x1070218 (1.0.0) / 0x1077b84 (1.2.2): camera speed multipliers (0.44..1.55 -> 4x).
+    // 0x1070218 (1.0.0) / 0x1077b84 (1.2.2): two back-to-back 5-float camera speed tables (0.44..1.55 -> 4x).
     const float s2 = ld<float>(g_main_base + g_off->camera_speed_ro + 8);
     bool patched_speed = false;
     if (std::fabs(s2 - 1.0f) < 0.01f) {
-        const float fast[5] = {1.76f, 2.88f, 4.00f, 5.08f, 6.20f};
-        write_floats(g_main_base + g_off->camera_speed_ro, fast, 5);
+        const float fast[10] = {1.76f, 2.88f, 4.00f, 5.08f, 6.20f, 1.76f, 2.88f, 4.00f, 5.08f, 6.20f};
+        write_floats(g_main_base + g_off->camera_speed_ro, fast, 10);
         patched_speed = true;
     }
     log("sm3dw: camera mouse patch lerp=%d (was %.2f,%.2f) speed=%d (was %.2f)",
@@ -777,6 +851,8 @@ void install_high_fps_hooks() {
     g_fn_pre_draw_graphics = lm->table[g_off->live_actor_kit_pre_draw_graphics / 4];
     g_fn_model_calc_skeleton = lm->table[g_off->model_calc_skeleton / 4];
     g_fn_model_calc_shape = lm->table[g_off->model_calc_shape / 4];
+    g_fn_proj_set = lm->table[g_off->proj_set / 4];
+    g_fn_proj_update = lm->table[g_off->proj_update / 4];
 
     const bool ok1 = install_hook(lm, g_off->proc_frame, &hook_proc_frame, g_orig_proc_frame);
     const bool ok2 = install_hook(lm, g_off->controller_mgr_calc, &hook_controller_calc, g_orig_controller_calc);
@@ -795,9 +871,11 @@ void install_high_fps_hooks() {
     }
     const bool ok_pi =
         install_hook(lm, g_off->player_actor_movement, &hook_player_actor_movement, g_orig_player_actor_movement);
-    log("sm3dw: high-fps hooks %s (v%s procFrame=%d ctrl=%d move=%d model=%d/%zu pm=%d)",
+    const bool ok_cd =
+        install_hook(lm, g_off->camera_director_execute, &hook_camera_director_execute, g_orig_camera_director_execute);
+    log("sm3dw: high-fps hooks %s (v%s procFrame=%d ctrl=%d move=%d model=%d/%zu pm=%d cd=%d)",
         g_hooks_installed ? "installed" : "FAILED", g_off->version, ok1 ? 1 : 0, ok2 ? 1 : 0, ok3 ? 1 : 0,
-        model_ok, std::size(g_off->model_drawer_draws), ok_pi ? 1 : 0);
+        model_ok, std::size(g_off->model_drawer_draws), ok_pi ? 1 : 0, ok_cd ? 1 : 0);
 }
 
 }  // namespace
