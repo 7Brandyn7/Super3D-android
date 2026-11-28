@@ -227,17 +227,18 @@ def recomplauncher_json(version):
     """RecompLauncher's setup profile (docs/DEVELOPERS.md there): it starts our setup headless with the player's
     folder, then starts the program to play. The program's own launcher stays out of the way (--play)."""
     exe = f"{GAME}.exe" if WIN else GAME
+    lib_name = f"{GAME.lower()}_game.dll" if WIN else f"lib{GAME.lower()}_game.so"
     if WIN:
         prepare_program = ["game-build/python/python.exe"]
-        prepare_args = ["-u", "game-build/setup_game.py", "setup", "--exefs", "{game}/exefs",
-                        "--romfs", "{game}/romfs", "--data-root", "{install}/data"]
+        prepare_args = ["-u", "game-build/setup_game.py", "setup", "--exefs", "{input:game}/exefs",
+                        "--romfs", "{input:game}/romfs", "--data-root", "{install}/data"]
         start_program = [exe]
     else:
         appimage = f"{GAME}-v{version}-Linux-x64.AppImage"
         # RecompLauncher prefers the AppImage when present; an extracted tarball falls back
         # to the included setup runner and native executable.
         prepare_program = [appimage, "game-build/recomp-setup"]
-        prepare_args = ["--recomp-prepare", "--exefs", "{game}/exefs", "--romfs", "{game}/romfs",
+        prepare_args = ["--recomp-prepare", "--exefs", "{input:game}/exefs", "--romfs", "{input:game}/romfs",
                         "--data-root", "{install}/data"]
         start_program = [appimage, exe]
     return {
@@ -245,21 +246,26 @@ def recomplauncher_json(version):
         "format": 1,
         "name": "Super3D",
         "repo": "vfjoo888/Super3D",
-        "game": {
-            "kind": "folder",
+        "inputs": [{
+            "id": "game",
+            "role": "game",
+            "formats": [{"type": "folder"}],
             "label": "Your Super Mario 3D World + Bowser's Fury game files, extracted: a folder holding exefs and romfs.",
             "check": {"file": "exefs/main"},
-        },
+        }],
         "prepare": {
             "program": prepare_program,
             "args": prepare_args,
+            "done": f"{{install}}/data/game/{lib_name}",
             "label": "Builds the game code and the shaders from your game files (about 15 minutes, once)",
             "timeout": 7200,
         },
         "start": {"program": start_program, "args": ["--play"], "env": {"NX_DATA_ROOT": "{install}/data"}},
         "config": [{"id": "main", "format": "ini", "file": [{"path": "{install}/data/pc-settings.ini"}],
                     "new": {"vsync": "1", "frame_cap": "60", "upscaler": "1", "antialiasing": "0",
-                            "anisotropy": "0", "game_language": "0"}}],
+                            "anisotropy": "0", "aspect_ratio": "0", "mouse_camera": "0",
+                            "mouse_sensitivity": "100", "game_language": "0", "game_language_version": "2"}}],
+        "groups": [{"id": "Advanced", "advanced": True}],
         "settings": [
             {"id": "fullscreen", "label": "Full screen", "choices": [
                 {"label": "Off", "set": {"fullscreen": "0"}}, {"label": "On", "set": {"fullscreen": "1"}}],
@@ -281,12 +287,27 @@ def recomplauncher_json(version):
                 {"label": "Bilinear", "set": {"upscaler": "0"}}, {"label": "FSR 1", "set": {"upscaler": "1"}}],
              "defaults": {"upscaler": "1"}},
             {"id": "antialiasing", "label": "Anti-aliasing", "choices": [
-                {"label": "Off", "set": {"antialiasing": "0"}}, {"label": "FXAA", "set": {"antialiasing": "1"}}],
+                {"label": "Off", "set": {"antialiasing": "0"}},
+                {"label": "FXAA", "set": {"antialiasing": "1"}},
+                {"label": "SMAA", "set": {"antialiasing": "2"}}],
              "defaults": {"antialiasing": "0"}},
             {"id": "anisotropy", "label": "Anisotropic filtering", "choices": [
                 {"label": "Game default", "set": {"anisotropy": "0"}},
                 *[{"label": f"{x}x", "set": {"anisotropy": str(x)}} for x in (2, 4, 8, 16)]],
              "defaults": {"anisotropy": "0"}},
+            {"id": "aspect_ratio", "label": "Aspect ratio", "choices": [
+                {"label": "16:9", "set": {"aspect_ratio": "0"}},
+                {"label": "21:9", "set": {"aspect_ratio": "1"}},
+                {"label": "32:9", "set": {"aspect_ratio": "2"}},
+                {"label": "16:10", "set": {"aspect_ratio": "3"}}],
+             "defaults": {"aspect_ratio": "0"}},
+            {"id": "mouse_camera", "label": "Mouse camera", "choices": [
+                {"label": "Off", "set": {"mouse_camera": "0"}},
+                {"label": "On", "set": {"mouse_camera": "1"}}],
+             "defaults": {"mouse_camera": "0"}},
+            {"id": "mouse_sensitivity", "label": "Mouse sensitivity", "choices": [
+                *[{"label": f"{s}%", "set": {"mouse_sensitivity": str(s)}} for s in (50, 100, 150, 200, 300, 400, 500)]],
+             "defaults": {"mouse_sensitivity": "100"}},
             {"id": "game_language", "label": "Game language", "choices": [
                 {"label": "English", "set": {"game_language": "0", "game_language_version": "2"}},
                 {"label": "Italiano", "set": {"game_language": "1", "game_language_version": "2"}},
@@ -306,7 +327,7 @@ def recomplauncher_json(version):
                 {"label": "English (UK)", "set": {"game_language": "15", "game_language_version": "2"}},
                 {"label": "Thai", "set": {"game_language": "16", "game_language_version": "2"}},
                 {"label": "Polski", "set": {"game_language": "17", "game_language_version": "2"}}],
-             "defaults": {"game_language": "0"}},
+             "defaults": {"game_language": "0", "game_language_version": "2"}},
             {"id": "lowvram", "label": "Low VRAM", "group": "Advanced", "advanced": True,
              "help": "For graphics cards with 4 GB or less.",
              "choices": [{"label": "Off", "set": {"low_vram_profile": "0"}}, {"label": "On", "set": {"low_vram_profile": "1"}}],
@@ -314,8 +335,10 @@ def recomplauncher_json(version):
         ],
         "saves": ["{install}/data/user/save"],
         "folders": {"logs": [{"path": "{install}/data"}]},
+        "actions": [{"id": "open_logs", "label": "Open log folder", "open": "logs"}],
+        "looks": {"allowed": True, "graphics": "vulkan"},
+        "system": {"windows": {"version": "10", "graphics": {"vulkan": "1.2"}}},
         "exit_codes": {"0": "ok", "1": "Super3D stopped with an error: its log is data/nx.log"},
-        "requires": ["start", "settings.ini", "settings.choices", "files.folder"],
     }
 
 
@@ -482,6 +505,7 @@ def main():
     if os.path.exists(folder):
         shutil.rmtree(folder)
     exe = f"{GAME}.exe" if WIN else GAME
+    lib_name = f"{GAME.lower()}_game.dll" if WIN else f"lib{GAME.lower()}_game.so"
     program = [exe] + (["libc++.dll", "libunwind.dll", "renhdrum.dll"] if WIN else [])
     for f in program:
         if not os.path.isfile(os.path.join(a.build, f)):
