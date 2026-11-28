@@ -14,6 +14,7 @@
 #include <nx/gamelib.h>
 #include <nx/module.h>
 #include <nx/runtime.h>
+#include "overlay/overlay.h"
 #include "platform.h"
 
 #include <algorithm>
@@ -53,6 +54,7 @@ struct GameOffsets {
     uint64_t model_calc_shape;
     uint64_t camera_lerp_ro;
     uint64_t camera_speed_ro;
+    uint64_t wiiu_physics_bss;
 };
 
 constexpr GameOffsets kOffsets100 = {
@@ -68,6 +70,7 @@ constexpr GameOffsets kOffsets100 = {
     0x6d5000,
     0xd9fb08,
     0x1070218,
+    0x1a09d98,
 };
 
 constexpr GameOffsets kOffsets122 = {
@@ -83,6 +86,7 @@ constexpr GameOffsets kOffsets122 = {
     0x6dae20,
     0xda7468,
     0x1077b84,
+    0x1a11ee8,
 };
 
 const GameOffsets* g_off = &kOffsets100;
@@ -647,6 +651,15 @@ void hook_game_system_movement(CPU& c) {
     }
 
     if (g_run_calc) {
+        if (g_main_base && g_off && g_off->wiiu_physics_bss) {
+            const uint8_t want = overlay::wiiu_physics() ? 1u : 0u;
+            static int s_logged_wiiu = -1;
+            if (s_logged_wiiu != int(want)) {
+                s_logged_wiiu = int(want);
+                log("sm3dw: wiiu_physics=%d", int(want));
+            }
+            st<uint8_t>(g_main_base + g_off->wiiu_physics_bss, want);
+        }
         if (kit) {
             const uint64_t cam_dir = ld<uint64_t>(kit + 0x28);
             const uint64_t poser = cam_dir ? ld<uint64_t>(cam_dir + 0x30) : 0;
@@ -746,6 +759,9 @@ void install_high_fps_hooks() {
     g_hooks_installed = ok1 && ok2 && ok3 && ok4;
     plat::set_direct_mouse_camera(false);
     patch_camera_constants();
+    if (g_main_base && g_off && g_off->wiiu_physics_bss) {
+        st<uint8_t>(g_main_base + g_off->wiiu_physics_bss, overlay::wiiu_physics() ? 1u : 0u);
+    }
     log("sm3dw: high-fps hooks %s (v%s procFrame=%d ctrl=%d move=%d model=%d/%zu)",
         g_hooks_installed ? "installed" : "FAILED", g_off->version, ok1 ? 1 : 0, ok2 ? 1 : 0, ok3 ? 1 : 0,
         model_ok, std::size(g_off->model_drawer_draws));

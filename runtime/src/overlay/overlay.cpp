@@ -430,6 +430,13 @@ void set_low_vram_profile(bool on) {
     settings_changed(true);
 }
 
+bool wiiu_physics() { return g_settings.wiiu_physics; }
+
+void set_wiiu_physics(bool on) {
+    g_settings.wiiu_physics = on;
+    settings_changed(true);
+}
+
 void set_theme_index(int index) {
     const int clamped = std::clamp(index, 0, ui::theme_count() - 1);
     ui::set_theme(clamped);

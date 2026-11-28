@@ -424,7 +424,7 @@ static overlay::Settings to_overlay(const PcMenuState& s) {
     o.language = s.language, o.theme = s.theme, o.game_language = s.game_language, o.memory_limit_gb = s.memory_limit_gb;
     o.player_devices = s.player_devices, o.pad_bindings = s.pad_bindings, o.pad_custom_mask = s.pad_custom_mask, o.pad_presets = s.pad_presets;
     o.keyboard_separate = s.keyboard_separate;
-    o.mouse_camera = s.mouse_camera, o.mouse_sensitivity = s.mouse_sensitivity;
+    o.mouse_camera = s.mouse_camera, o.mouse_sensitivity = s.mouse_sensitivity, o.wiiu_physics = s.wiiu_physics;
     o.controller_preset = s.controller_preset, o.button_icons = s.button_icons, o.muted = s.muted,
         o.mute_in_background = s.mute_in_background, o.pause_in_background = s.pause_in_background, o.fullscreen = s.fullscreen;
     o.always_on_top = s.always_on_top, o.metrics_enabled = s.metrics_enabled, o.low_vram_profile = s.low_vram_profile, o.discord_rpc = s.discord_rpc;
@@ -454,7 +454,7 @@ static PcMenuState from_overlay(const overlay::Settings& o) {
     s.language = o.language, s.theme = o.theme, s.game_language = o.game_language, s.memory_limit_gb = o.memory_limit_gb;
     s.player_devices = o.player_devices, s.pad_bindings = o.pad_bindings, s.pad_custom_mask = o.pad_custom_mask, s.pad_presets = o.pad_presets;
     s.keyboard_separate = o.keyboard_separate;
-    s.mouse_camera = o.mouse_camera, s.mouse_sensitivity = o.mouse_sensitivity;
+    s.mouse_camera = o.mouse_camera, s.mouse_sensitivity = o.mouse_sensitivity, s.wiiu_physics = o.wiiu_physics;
     s.controller_preset = o.controller_preset, s.button_icons = o.button_icons, s.muted = o.muted,
         s.mute_in_background = o.mute_in_background, s.pause_in_background = o.pause_in_background, s.fullscreen = o.fullscreen;
     s.always_on_top = o.always_on_top, s.metrics_enabled = o.metrics_enabled, s.low_vram_profile = o.low_vram_profile, s.discord_rpc = o.discord_rpc;
@@ -584,6 +584,7 @@ static void save_pc_settings() {
          << "\ngame_language_version=2"
          << "\nmemory_limit_gb=" << g_pc_settings.memory_limit_gb
          << "\nlow_vram_profile=" << g_pc_settings.low_vram_profile
+         << "\nwiiu_physics=" << g_pc_settings.wiiu_physics
          << "\ndiscord_rpc=" << g_pc_settings.discord_rpc
          << "\ncontroller_preset=" << g_pc_settings.controller_preset
          << "\nbutton_icons=" << g_pc_settings.button_icons
@@ -674,6 +675,7 @@ static bool parse_pc_settings_file(const std::filesystem::path& ini_path, PcMenu
             game_language_version = value;
         else if (std::sscanf(line.c_str(), "memory_limit_gb=%d", &value) == 1) state.memory_limit_gb = std::clamp(value, 2, 32);
         else if (std::sscanf(line.c_str(), "low_vram_profile=%d", &value) == 1) state.low_vram_profile = value != 0;
+        else if (std::sscanf(line.c_str(), "wiiu_physics=%d", &value) == 1) state.wiiu_physics = value != 0;
         else if (std::sscanf(line.c_str(), "discord_rpc=%d", &value) == 1) state.discord_rpc = value != 0;
         else if (std::sscanf(line.c_str(), "keyboard_separate=%d", &value) == 1) state.keyboard_separate = value != 0;
         else if (std::sscanf(line.c_str(), "controller_preset=%d", &value) == 1) {
