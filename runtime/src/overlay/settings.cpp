@@ -91,6 +91,8 @@ bool load_settings(const std::string& path, Settings& s) {
             s.pad_left_deadzones.fill(std::clamp(v, 0, 34)), s.pad_right_deadzones.fill(std::clamp(v, 0, 34));
         else if (std::sscanf(l, "left_stick_deadzone=%d", &v) == 1) s.pad_left_deadzones.fill(std::clamp(v, 0, 34));
         else if (std::sscanf(l, "right_stick_deadzone=%d", &v) == 1) s.pad_right_deadzones.fill(std::clamp(v, 0, 34));
+        else if (std::sscanf(l, "mouse_camera=%d", &v) == 1) s.mouse_camera = v != 0;
+        else if (std::sscanf(l, "mouse_sensitivity=%d", &v) == 1) s.mouse_sensitivity = std::clamp(v, 10, 300);
         else if (std::sscanf(l, "vsync=%d", &v) == 1) s.vsync = std::clamp(v, 0, 3);
         else if (std::sscanf(l, "frame_cap=%d", &v) == 1)
             s.frame_cap = v == 30 || v == 60 || v == 90 || v == 120 || v == 144 || v == 240 ? v : 60;
@@ -152,6 +154,7 @@ void save_settings(const std::string& path, const Settings& s) {
       << "\nmemory_limit_gb=" << s.memory_limit_gb << "\nlow_vram_profile=" << s.low_vram_profile
       << "\ndiscord_rpc=" << s.discord_rpc
       << "\nkeyboard_separate=" << s.keyboard_separate
+      << "\nmouse_camera=" << s.mouse_camera << "\nmouse_sensitivity=" << s.mouse_sensitivity
       << "\ncontroller_preset=" << s.controller_preset << "\nbutton_icons=" << s.button_icons
       << "\nmetrics_enabled=" << s.metrics_enabled
       << "\nmetric_fps=" << s.metric_fps << "\nmetric_one_percent_low=" << s.metric_one_percent_low

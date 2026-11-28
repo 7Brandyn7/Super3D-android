@@ -387,6 +387,8 @@ bool set_data_root(const std::string& path) {
 static PcMenuState g_pc_settings;
 static std::array<std::atomic<int>, 4> g_player_devices{};
 static std::atomic<bool> g_keyboard_separate{false};
+static std::atomic<bool> g_mouse_camera{false};
+static std::atomic<int> g_mouse_sensitivity{100};
 static std::atomic<int> g_button_icons{0};
 static std::array<std::atomic<int>, 4> g_pad_left_deadzone{{{16}, {16}, {16}, {16}}};
 static std::array<std::atomic<int>, 4> g_pad_right_deadzone{{{16}, {16}, {16}, {16}}};
@@ -422,6 +424,7 @@ static overlay::Settings to_overlay(const PcMenuState& s) {
     o.language = s.language, o.theme = s.theme, o.game_language = s.game_language, o.memory_limit_gb = s.memory_limit_gb;
     o.player_devices = s.player_devices, o.pad_bindings = s.pad_bindings, o.pad_custom_mask = s.pad_custom_mask, o.pad_presets = s.pad_presets;
     o.keyboard_separate = s.keyboard_separate;
+    o.mouse_camera = s.mouse_camera, o.mouse_sensitivity = s.mouse_sensitivity;
     o.controller_preset = s.controller_preset, o.button_icons = s.button_icons, o.muted = s.muted,
         o.mute_in_background = s.mute_in_background, o.pause_in_background = s.pause_in_background, o.fullscreen = s.fullscreen;
     o.always_on_top = s.always_on_top, o.metrics_enabled = s.metrics_enabled, o.low_vram_profile = s.low_vram_profile, o.discord_rpc = s.discord_rpc;
@@ -451,6 +454,7 @@ static PcMenuState from_overlay(const overlay::Settings& o) {
     s.language = o.language, s.theme = o.theme, s.game_language = o.game_language, s.memory_limit_gb = o.memory_limit_gb;
     s.player_devices = o.player_devices, s.pad_bindings = o.pad_bindings, s.pad_custom_mask = o.pad_custom_mask, s.pad_presets = o.pad_presets;
     s.keyboard_separate = o.keyboard_separate;
+    s.mouse_camera = o.mouse_camera, s.mouse_sensitivity = o.mouse_sensitivity;
     s.controller_preset = o.controller_preset, s.button_icons = o.button_icons, s.muted = o.muted,
         s.mute_in_background = o.mute_in_background, s.pause_in_background = o.pause_in_background, s.fullscreen = o.fullscreen;
     s.always_on_top = o.always_on_top, s.metrics_enabled = o.metrics_enabled, s.low_vram_profile = o.low_vram_profile, s.discord_rpc = o.discord_rpc;
@@ -538,6 +542,8 @@ static void apply_metrics_settings(const PcMenuState& state) {
 
 static void apply_input_bindings(const PcMenuState& state) {
     g_keyboard_separate.store(state.keyboard_separate);
+    g_mouse_camera.store(state.mouse_camera, std::memory_order_relaxed);
+    g_mouse_sensitivity.store(std::clamp(state.mouse_sensitivity, 10, 300), std::memory_order_relaxed);
     g_button_icons.store(std::clamp(state.button_icons, 0, 3));
     for (size_t slot = 0; slot < 4; ++slot) {
         g_pad_left_deadzone[slot].store(std::clamp(state.pad_left_deadzones[slot], 0, 34), std::memory_order_relaxed);
@@ -1302,8 +1308,15 @@ static std::atomic<int> g_mouse_x{0};
 static std::atomic<int> g_mouse_y{0};
 static std::atomic<int> g_mouse_gyro_dx{0};
 static std::atomic<int> g_mouse_gyro_dy{0};
+static std::atomic<int> g_mouse_cam_dx{0};
+static std::atomic<int> g_mouse_cam_dy{0};
 static std::atomic<bool> g_mouse_left_down{false};
 static std::atomic<bool> g_mouse_has_pos{false};
+
+static bool mouse_camera_active() {
+    return g_mouse_camera.load(std::memory_order_relaxed) && g_window && g_window_focused.load(std::memory_order_relaxed) &&
+           !overlay::is_open() && !overlay::wants_mouse() && !overlay::wants_keyboard() && !pc_menu_open();
+}
 
 static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     if (msg == kOverlayApplyMessage) {
@@ -1354,8 +1367,31 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         }
     }
     switch (msg) {
+        case WM_SETCURSOR:
+            if (LOWORD(l) == HTCLIENT && mouse_camera_active()) {
+                SetCursor(nullptr);
+                return TRUE;
+            }
+            return DefWindowProcW(h, msg, w, l);
         case WM_MOUSEMOVE: {
             const int mx = GET_X_LPARAM(l), my = GET_Y_LPARAM(l);
+            if (mouse_camera_active()) {
+                RECT client{};
+                if (GetClientRect(h, &client)) {
+                    const int cx = (client.right - client.left) / 2;
+                    const int cy = (client.bottom - client.top) / 2;
+                    if (mx != cx || my != cy) {
+                        g_mouse_cam_dx.fetch_add(mx - cx, std::memory_order_relaxed);
+                        g_mouse_cam_dy.fetch_add(my - cy, std::memory_order_relaxed);
+                        POINT pt{cx, cy};
+                        ClientToScreen(h, &pt);
+                        SetCursorPos(pt.x, pt.y);
+                    }
+                    g_mouse_x.store(cx, std::memory_order_relaxed);
+                    g_mouse_y.store(cy, std::memory_order_relaxed);
+                    break;
+                }
+            }
             const int prev_x = g_mouse_x.exchange(mx, std::memory_order_relaxed);
             const int prev_y = g_mouse_y.exchange(my, std::memory_order_relaxed);
             if (g_mouse_has_pos.exchange(true, std::memory_order_relaxed)) {
@@ -1365,6 +1401,14 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             break;
         }
         case WM_LBUTTONDOWN:
+            if (mouse_camera_active()) {
+                RECT client{};
+                if (GetClientRect(h, &client)) {
+                    POINT pt{(client.right - client.left) / 2, (client.bottom - client.top) / 2};
+                    ClientToScreen(h, &pt);
+                    SetCursorPos(pt.x, pt.y);
+                }
+            }
             g_mouse_left_down.store(true, std::memory_order_relaxed);
             break;
         case WM_LBUTTONUP:
@@ -2238,6 +2282,25 @@ void read_pad(PadState& p) {
     if (mapped.ly) p.ly = mapped.ly;
     if (mapped.rx) p.rx = mapped.rx;
     if (mapped.ry) p.ry = mapped.ry;
+    static float cam_vx = 0.0f, cam_vy = 0.0f;
+    if (mouse_camera_active()) {
+        const int dx = g_mouse_cam_dx.exchange(0, std::memory_order_relaxed);
+        const int dy = g_mouse_cam_dy.exchange(0, std::memory_order_relaxed);
+        const float sens = float(std::clamp(g_mouse_sensitivity.load(std::memory_order_relaxed), 10, 300)) / 100.0f;
+        const float scale = (float(kStickMax) / 28.0f) * sens;
+        cam_vx = cam_vx * 0.45f + float(dx) * scale;
+        cam_vy = cam_vy * 0.45f - float(dy) * scale;
+        if (std::abs(cam_vx) < 120.0f) cam_vx = 0.0f;
+        if (std::abs(cam_vy) < 120.0f) cam_vy = 0.0f;
+        const int32_t mrx = int32_t(std::clamp(cam_vx, float(-kStickMax), float(kStickMax)));
+        const int32_t mry = int32_t(std::clamp(cam_vy, float(-kStickMax), float(kStickMax)));
+        if (mrx != 0) p.rx = int32_t(std::clamp(int64_t(p.rx) + mrx, int64_t(-kStickMax), int64_t(kStickMax)));
+        if (mry != 0) p.ry = int32_t(std::clamp(int64_t(p.ry) + mry, int64_t(-kStickMax), int64_t(kStickMax)));
+    } else {
+        cam_vx = cam_vy = 0.0f;
+        g_mouse_cam_dx.store(0, std::memory_order_relaxed);
+        g_mouse_cam_dy.store(0, std::memory_order_relaxed);
+    }
 }
 
 bool read_sixaxis(unsigned player, SixAxisState& out) {

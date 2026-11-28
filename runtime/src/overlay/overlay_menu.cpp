@@ -1491,6 +1491,14 @@ void controls(MenuContext& c, const Labels& l) {
     rows::section(kHeaders[lang][1]);
 #if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
     if (rows::toggle(t.separate, &s.keyboard_separate, false, t.separate_help)) settings_changed(true);
+#ifdef _WIN32
+    if (rows::toggle("Mouse camera", &s.mouse_camera, kDefaults.mouse_camera,
+                     "Use mouse movement to control the camera (right stick). Press F1 to release the cursor."))
+        settings_changed(true);
+    if (rows::integer("Mouse sensitivity", &s.mouse_sensitivity, 10, 300, 10, kDefaults.mouse_sensitivity, "%d%%",
+                      "Camera speed when Mouse camera is enabled."))
+        settings_changed(true);
+#endif
     const auto device_names = plat::controller_names();
     std::array<std::string, 4> device_labels;
     const char* options[7] = {t.automatic, t.none, t.keyboard, nullptr, nullptr, nullptr, nullptr};
@@ -1653,6 +1661,8 @@ void controls(MenuContext& c, const Labels& l) {
         std::snprintf(rlabel, sizeof rlabel, kExtraUiText[lang].reset_tab_fmt, l.controls);
         if (rows::action(rlabel, "", kExtraUiText[lang].reset_tab_desc)) {
             s.keyboard_separate = kDefaults.keyboard_separate;
+            s.mouse_camera = kDefaults.mouse_camera;
+            s.mouse_sensitivity = kDefaults.mouse_sensitivity;
             s.player_devices = kDefaults.player_devices;
             s.controller_preset = kDefaults.controller_preset;
             s.pad_presets = kDefaults.pad_presets;

@@ -62,6 +62,8 @@ struct Settings {
     int rumble = 100;          // controller rumble strength, percent (0: off)
     std::array<int, 4> pad_left_deadzones{16, 16, 16, 16};   // per-pad left stick deadzone, percent (0..34)
     std::array<int, 4> pad_right_deadzones{16, 16, 16, 16};  // per-pad right stick deadzone, percent (0..34)
+    bool mouse_camera = false;     // use mouse movement to control the camera (right stick)
+    int mouse_sensitivity = 100;   // mouse camera sensitivity, percent (10..300)
     int vsync = 1;             // 0 On (FIFO), 1 Fast (MAILBOX, else IMMEDIATE: the default), 2 Adaptive (FIFO_RELAXED), 3 Off
     int frame_cap = 60;        // 30, 60, 90, 120, 144, or 240 FPS
     int hdr = 0;               // 1: HDR output (scRGB swapchain, applies after a restart; docs/HDR.md)
