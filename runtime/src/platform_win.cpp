@@ -388,6 +388,7 @@ static PcMenuState g_pc_settings;
 static std::array<std::atomic<int>, 4> g_player_devices{};
 static std::atomic<bool> g_keyboard_separate{false};
 static std::atomic<bool> g_mouse_camera{false};
+static std::atomic<bool> g_mouse_camera_paused{false};
 static std::atomic<int> g_mouse_sensitivity{100};
 static std::atomic<int> g_button_icons{0};
 static std::array<std::atomic<int>, 4> g_pad_left_deadzone{{{16}, {16}, {16}, {16}}};
@@ -545,6 +546,7 @@ static void apply_metrics_settings(const PcMenuState& state) {
 static void apply_input_bindings(const PcMenuState& state) {
     g_keyboard_separate.store(state.keyboard_separate);
     g_mouse_camera.store(state.mouse_camera, std::memory_order_relaxed);
+    if (!state.mouse_camera) g_mouse_camera_paused.store(false, std::memory_order_relaxed);
     g_mouse_sensitivity.store(std::clamp(state.mouse_sensitivity, 10, 500), std::memory_order_relaxed);
     g_button_icons.store(std::clamp(state.button_icons, 0, 3));
     for (size_t slot = 0; slot < 4; ++slot) {
@@ -1320,9 +1322,13 @@ static std::atomic<bool> g_mouse_left_down{false};
 static std::atomic<bool> g_mouse_has_pos{false};
 static std::atomic<bool> g_raw_mouse_registered{false};
 
-static bool mouse_camera_active() {
+static bool mouse_camera_can_toggle() {
     return g_mouse_camera.load(std::memory_order_relaxed) && g_window && g_window_focused.load(std::memory_order_relaxed) &&
            !overlay::is_open() && !overlay::wants_mouse() && !overlay::wants_keyboard() && !pc_menu_open();
+}
+
+static bool mouse_camera_active() {
+    return mouse_camera_can_toggle() && !g_mouse_camera_paused.load(std::memory_order_relaxed);
 }
 
 static void ensure_raw_mouse(HWND h) {
@@ -1441,6 +1447,26 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             break;
         case WM_LBUTTONUP:
             g_mouse_left_down.store(false, std::memory_order_relaxed);
+            break;
+        case WM_MBUTTONDOWN:
+            if (mouse_camera_can_toggle()) {
+                const bool paused = !g_mouse_camera_paused.load(std::memory_order_relaxed);
+                g_mouse_camera_paused.store(paused, std::memory_order_relaxed);
+                g_mouse_cam_dx.store(0, std::memory_order_relaxed);
+                g_mouse_cam_dy.store(0, std::memory_order_relaxed);
+                g_mouse_has_pos.store(false, std::memory_order_relaxed);
+                if (paused) {
+                    SetCursor(LoadCursorA(nullptr, IDC_ARROW));
+                } else {
+                    RECT client{};
+                    if (GetClientRect(h, &client)) {
+                        POINT pt{(client.right - client.left) / 2, (client.bottom - client.top) / 2};
+                        ClientToScreen(h, &pt);
+                        SetCursorPos(pt.x, pt.y);
+                    }
+                    SetCursor(nullptr);
+                }
+            }
             break;
         case WM_ACTIVATEAPP:
             g_window_focused.store(w != FALSE, std::memory_order_relaxed);
