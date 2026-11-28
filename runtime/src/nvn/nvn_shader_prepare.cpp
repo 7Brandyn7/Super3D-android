@@ -383,16 +383,20 @@ void prepare_shader_catalog() {
         const ShaderInfo* vs = nullptr;
         const ShaderInfo* fs = nullptr;
         const ShaderInfo* cs = nullptr;
+        bool missing_stage = false;
         std::vector<const ShaderInfo*> layout_stages;
         for (uint32_t index : program.stages) {
             const ShaderInfo* info = get_info(index);
-            if (!info) continue;
+            if (!info) {
+                missing_stage = true;
+                continue;
+            }
             layout_stages.push_back(info);
             if (info->stage == ShaderStage::Vertex) vs = info;
             else if (info->stage == ShaderStage::Fragment) fs = info;
             else if (info->stage == ShaderStage::Compute) cs = info;
         }
-        if (layout_stages.empty()) { failed++; continue; }
+        if (missing_stage || layout_stages.empty()) { failed++; continue; }
         auto found = layouts.find(layout_stages);
         const ProgramLayout* layout = nullptr;
         if (found == layouts.end()) {
@@ -421,6 +425,10 @@ void prepare_shader_catalog() {
                 else
                     failed++;
                 if (batch.size() >= 64) flush();
+                continue;
+            }
+            if (!fs) {
+                failed++;
                 continue;
             }
             const uint32_t unwritten = unwritten_inputs(vs, fs);
