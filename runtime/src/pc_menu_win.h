@@ -87,6 +87,7 @@ struct PcMenuState {
     bool mouse_camera = false;
     int mouse_sensitivity = 100;
     bool wiiu_physics = false;
+    bool analog_360 = false;
     std::array<int, kPcControlCount> keyboard_bindings = {
         VK_SPACE, VK_SHIFT, 'J', 'K', 'Q', 'E', 'Z', 'C', VK_RETURN, VK_ESCAPE, 'M', 'N',
         VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN,

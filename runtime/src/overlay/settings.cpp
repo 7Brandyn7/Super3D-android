@@ -94,6 +94,7 @@ bool load_settings(const std::string& path, Settings& s) {
         else if (std::sscanf(l, "mouse_camera=%d", &v) == 1) s.mouse_camera = v != 0;
         else if (std::sscanf(l, "mouse_sensitivity=%d", &v) == 1) s.mouse_sensitivity = std::clamp(v, 10, 500);
         else if (std::sscanf(l, "wiiu_physics=%d", &v) == 1) s.wiiu_physics = v != 0;
+        else if (std::sscanf(l, "analog_360=%d", &v) == 1) s.analog_360 = v != 0;
         else if (std::sscanf(l, "vsync=%d", &v) == 1) s.vsync = std::clamp(v, 0, 3);
         else if (std::sscanf(l, "frame_cap=%d", &v) == 1)
             s.frame_cap = v == 30 || v == 60 || v == 90 || v == 120 || v == 144 || v == 240 ? v : 60;
@@ -157,6 +158,7 @@ void save_settings(const std::string& path, const Settings& s) {
       << "\nkeyboard_separate=" << s.keyboard_separate
       << "\nmouse_camera=" << s.mouse_camera << "\nmouse_sensitivity=" << s.mouse_sensitivity
       << "\nwiiu_physics=" << s.wiiu_physics
+      << "\nanalog_360=" << s.analog_360
       << "\ncontroller_preset=" << s.controller_preset << "\nbutton_icons=" << s.button_icons
       << "\nmetrics_enabled=" << s.metrics_enabled
       << "\nmetric_fps=" << s.metric_fps << "\nmetric_one_percent_low=" << s.metric_one_percent_low

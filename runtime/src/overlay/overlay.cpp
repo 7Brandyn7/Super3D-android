@@ -437,6 +437,13 @@ void set_wiiu_physics(bool on) {
     settings_changed(true);
 }
 
+bool analog_360() { return g_settings.analog_360; }
+
+void set_analog_360(bool on) {
+    g_settings.analog_360 = on;
+    settings_changed(true);
+}
+
 void set_theme_index(int index) {
     const int clamped = std::clamp(index, 0, ui::theme_count() - 1);
     ui::set_theme(clamped);

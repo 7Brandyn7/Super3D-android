@@ -1594,6 +1594,10 @@ void page_cheats() {
                      "Restores the original Wii U movement speed and physics (PlayerConstOld) instead of the faster "
                      "Switch / Bowser's Fury tuning. Applies on stage load or restart."))
         overlay::set_wiiu_physics(wiiu);
+    bool a360 = overlay::analog_360();
+    if (rows::toggle("360° Analog Control", &a360, false,
+                     "Disables the 8-way analog stick angle snapping in 3D World for full 360-degree movement."))
+        overlay::set_analog_360(a360);
     rows::end();
 }
 

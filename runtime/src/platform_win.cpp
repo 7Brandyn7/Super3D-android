@@ -424,7 +424,8 @@ static overlay::Settings to_overlay(const PcMenuState& s) {
     o.language = s.language, o.theme = s.theme, o.game_language = s.game_language, o.memory_limit_gb = s.memory_limit_gb;
     o.player_devices = s.player_devices, o.pad_bindings = s.pad_bindings, o.pad_custom_mask = s.pad_custom_mask, o.pad_presets = s.pad_presets;
     o.keyboard_separate = s.keyboard_separate;
-    o.mouse_camera = s.mouse_camera, o.mouse_sensitivity = s.mouse_sensitivity, o.wiiu_physics = s.wiiu_physics;
+    o.mouse_camera = s.mouse_camera, o.mouse_sensitivity = s.mouse_sensitivity, o.wiiu_physics = s.wiiu_physics,
+        o.analog_360 = s.analog_360;
     o.controller_preset = s.controller_preset, o.button_icons = s.button_icons, o.muted = s.muted,
         o.mute_in_background = s.mute_in_background, o.pause_in_background = s.pause_in_background, o.fullscreen = s.fullscreen;
     o.always_on_top = s.always_on_top, o.metrics_enabled = s.metrics_enabled, o.low_vram_profile = s.low_vram_profile, o.discord_rpc = s.discord_rpc;
@@ -454,7 +455,8 @@ static PcMenuState from_overlay(const overlay::Settings& o) {
     s.language = o.language, s.theme = o.theme, s.game_language = o.game_language, s.memory_limit_gb = o.memory_limit_gb;
     s.player_devices = o.player_devices, s.pad_bindings = o.pad_bindings, s.pad_custom_mask = o.pad_custom_mask, s.pad_presets = o.pad_presets;
     s.keyboard_separate = o.keyboard_separate;
-    s.mouse_camera = o.mouse_camera, s.mouse_sensitivity = o.mouse_sensitivity, s.wiiu_physics = o.wiiu_physics;
+    s.mouse_camera = o.mouse_camera, s.mouse_sensitivity = o.mouse_sensitivity, s.wiiu_physics = o.wiiu_physics,
+        s.analog_360 = o.analog_360;
     s.controller_preset = o.controller_preset, s.button_icons = o.button_icons, s.muted = o.muted,
         s.mute_in_background = o.mute_in_background, s.pause_in_background = o.pause_in_background, s.fullscreen = o.fullscreen;
     s.always_on_top = o.always_on_top, s.metrics_enabled = o.metrics_enabled, s.low_vram_profile = o.low_vram_profile, s.discord_rpc = o.discord_rpc;
@@ -585,6 +587,7 @@ static void save_pc_settings() {
          << "\nmemory_limit_gb=" << g_pc_settings.memory_limit_gb
          << "\nlow_vram_profile=" << g_pc_settings.low_vram_profile
          << "\nwiiu_physics=" << g_pc_settings.wiiu_physics
+         << "\nanalog_360=" << g_pc_settings.analog_360
          << "\ndiscord_rpc=" << g_pc_settings.discord_rpc
          << "\ncontroller_preset=" << g_pc_settings.controller_preset
          << "\nbutton_icons=" << g_pc_settings.button_icons
@@ -676,6 +679,7 @@ static bool parse_pc_settings_file(const std::filesystem::path& ini_path, PcMenu
         else if (std::sscanf(line.c_str(), "memory_limit_gb=%d", &value) == 1) state.memory_limit_gb = std::clamp(value, 2, 32);
         else if (std::sscanf(line.c_str(), "low_vram_profile=%d", &value) == 1) state.low_vram_profile = value != 0;
         else if (std::sscanf(line.c_str(), "wiiu_physics=%d", &value) == 1) state.wiiu_physics = value != 0;
+        else if (std::sscanf(line.c_str(), "analog_360=%d", &value) == 1) state.analog_360 = value != 0;
         else if (std::sscanf(line.c_str(), "discord_rpc=%d", &value) == 1) state.discord_rpc = value != 0;
         else if (std::sscanf(line.c_str(), "keyboard_separate=%d", &value) == 1) state.keyboard_separate = value != 0;
         else if (std::sscanf(line.c_str(), "controller_preset=%d", &value) == 1) {
@@ -1835,13 +1839,21 @@ static RawPad read_raw(SDL_Gamepad* pad) {
     for (int i = 0; i < SDL_GAMEPAD_AXIS_COUNT; ++i) r.a[size_t(i)] = SDL_GetGamepadAxis(pad, SDL_GamepadAxis(i));
     return r;
 }
-static int stick_value(int value, size_t slot, bool right) {  // the dead zone, then -kStickMax..kStickMax (no inversion)
+static void stick_pair(int raw_x, int raw_y, size_t slot, bool right, int& out_x, int& out_y) {
     const auto& atom = (right ? g_pad_right_deadzone : g_pad_left_deadzone)[slot];
-    const int dz = (std::clamp(atom.load(std::memory_order_relaxed), 0, 34) * kStickMax) / 100;
-    const int av = std::min(std::abs(value), kStickMax);
-    if (av <= dz) return 0;
-    const int mag = ((av - dz) * kStickMax) / (kStickMax - dz);
-    return value < 0 ? -mag : mag;
+    const float dz = (std::clamp(atom.load(std::memory_order_relaxed), 0, 34) * float(kStickMax)) / 100.0f;
+    const float fx = float(std::clamp(raw_x, -kStickMax, kStickMax));
+    const float fy = float(std::clamp(raw_y, -kStickMax, kStickMax));
+    const float mag = std::sqrt(fx * fx + fy * fy);
+    if (mag <= dz || mag < 1.0f) {
+        out_x = 0;
+        out_y = 0;
+        return;
+    }
+    const float clamped = std::min(mag, float(kStickMax));
+    const float scale = ((clamped - dz) * float(kStickMax)) / ((float(kStickMax) - dz) * mag);
+    out_x = std::clamp(int(std::lround(fx * scale)), -kStickMax, kStickMax);
+    out_y = std::clamp(int(std::lround(fy * scale)), -kStickMax, kStickMax);
 }
 static bool trigger_down(int value) { return value > 12000; }
 // SL and SR (SDL's paddles for a Joy-Con: left SL / SR = left paddle 1 / 2, right SR / SL = right paddle 1 / 2)
@@ -1871,8 +1883,8 @@ static void add_full(ControllerInput& c, const RawPad& r, size_t slot) {
     c.down[PcStickL] = r.b[SDL_GAMEPAD_BUTTON_LEFT_STICK], c.down[PcStickR] = r.b[SDL_GAMEPAD_BUTTON_RIGHT_STICK];
     c.down[PcLeft] = r.b[SDL_GAMEPAD_BUTTON_DPAD_LEFT], c.down[PcUp] = r.b[SDL_GAMEPAD_BUTTON_DPAD_UP];
     c.down[PcRight] = r.b[SDL_GAMEPAD_BUTTON_DPAD_RIGHT], c.down[PcDown] = r.b[SDL_GAMEPAD_BUTTON_DPAD_DOWN];
-    c.lx = stick_value(r.a[SDL_GAMEPAD_AXIS_LEFTX], slot, false), c.ly = -stick_value(r.a[SDL_GAMEPAD_AXIS_LEFTY], slot, false);
-    c.rx = stick_value(r.a[SDL_GAMEPAD_AXIS_RIGHTX], slot, true), c.ry = -stick_value(r.a[SDL_GAMEPAD_AXIS_RIGHTY], slot, true);
+    stick_pair(r.a[SDL_GAMEPAD_AXIS_LEFTX], -r.a[SDL_GAMEPAD_AXIS_LEFTY], slot, false, c.lx, c.ly);
+    stick_pair(r.a[SDL_GAMEPAD_AXIS_RIGHTX], -r.a[SDL_GAMEPAD_AXIS_RIGHTY], slot, true, c.rx, c.ry);
 }
 // An upright Joy-Con: its half of a full controller
 static void add_upright(ControllerInput& c, const RawPad& r, JoyCon side, size_t slot) {
@@ -1882,14 +1894,14 @@ static void add_upright(ControllerInput& c, const RawPad& r, JoyCon side, size_t
         c.down[PcBack] = r.b[SDL_GAMEPAD_BUTTON_BACK], c.down[PcStickL] = r.b[SDL_GAMEPAD_BUTTON_LEFT_STICK];
         c.down[PcLeft] = r.b[SDL_GAMEPAD_BUTTON_DPAD_LEFT], c.down[PcUp] = r.b[SDL_GAMEPAD_BUTTON_DPAD_UP];
         c.down[PcRight] = r.b[SDL_GAMEPAD_BUTTON_DPAD_RIGHT], c.down[PcDown] = r.b[SDL_GAMEPAD_BUTTON_DPAD_DOWN];
-        c.lx = stick_value(r.a[SDL_GAMEPAD_AXIS_LEFTX], slot, false), c.ly = -stick_value(r.a[SDL_GAMEPAD_AXIS_LEFTY], slot, false);
+        stick_pair(r.a[SDL_GAMEPAD_AXIS_LEFTX], -r.a[SDL_GAMEPAD_AXIS_LEFTY], slot, false, c.lx, c.ly);
     } else {
         c.down[PcSouth] = r.b[SDL_GAMEPAD_BUTTON_SOUTH], c.down[PcEast] = r.b[SDL_GAMEPAD_BUTTON_EAST];
         c.down[PcWest] = r.b[SDL_GAMEPAD_BUTTON_WEST], c.down[PcNorth] = r.b[SDL_GAMEPAD_BUTTON_NORTH];
         c.down[PcShoulderR] = r.b[SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER];
         c.down[PcTriggerR] = trigger_down(r.a[SDL_GAMEPAD_AXIS_RIGHT_TRIGGER]);
         c.down[PcStart] = r.b[SDL_GAMEPAD_BUTTON_START], c.down[PcStickR] = r.b[SDL_GAMEPAD_BUTTON_RIGHT_STICK];
-        c.rx = stick_value(r.a[SDL_GAMEPAD_AXIS_RIGHTX], slot, true), c.ry = -stick_value(r.a[SDL_GAMEPAD_AXIS_RIGHTY], slot, true);
+        stick_pair(r.a[SDL_GAMEPAD_AXIS_RIGHTX], -r.a[SDL_GAMEPAD_AXIS_RIGHTY], slot, true, c.rx, c.ry);
     }
 }
 // A Joy-Con held sideways (rail up, SL on the left): a small full controller, as a Switch plays it. The left one is
@@ -1903,7 +1915,7 @@ static void add_sideways(ControllerInput& c, const RawPad& r, JoyCon side, size_
         c.down[PcShoulderR] = r.b[SDL_GAMEPAD_BUTTON_LEFT_PADDLE2];   // SR
         c.down[PcStart] = r.b[SDL_GAMEPAD_BUTTON_BACK], c.down[PcStickL] = r.b[SDL_GAMEPAD_BUTTON_LEFT_STICK];
         // upright x right / y up (SDL y down) turned: right is upright down, up is upright right
-        c.lx = stick_value(r.a[SDL_GAMEPAD_AXIS_LEFTY], slot, false), c.ly = stick_value(r.a[SDL_GAMEPAD_AXIS_LEFTX], slot, false);
+        stick_pair(r.a[SDL_GAMEPAD_AXIS_LEFTY], r.a[SDL_GAMEPAD_AXIS_LEFTX], slot, false, c.lx, c.ly);
     } else {
         c.down[PcSouth] = r.b[SDL_GAMEPAD_BUTTON_EAST], c.down[PcEast] = r.b[SDL_GAMEPAD_BUTTON_NORTH];
         c.down[PcWest] = r.b[SDL_GAMEPAD_BUTTON_SOUTH], c.down[PcNorth] = r.b[SDL_GAMEPAD_BUTTON_WEST];
@@ -1911,7 +1923,7 @@ static void add_sideways(ControllerInput& c, const RawPad& r, JoyCon side, size_
         c.down[PcShoulderR] = r.b[SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1];  // SR
         c.down[PcStart] = r.b[SDL_GAMEPAD_BUTTON_START], c.down[PcStickL] = r.b[SDL_GAMEPAD_BUTTON_RIGHT_STICK];
         // right is upright up, up is upright left
-        c.lx = -stick_value(r.a[SDL_GAMEPAD_AXIS_RIGHTY], slot, true), c.ly = -stick_value(r.a[SDL_GAMEPAD_AXIS_RIGHTX], slot, true);
+        stick_pair(-r.a[SDL_GAMEPAD_AXIS_RIGHTY], -r.a[SDL_GAMEPAD_AXIS_RIGHTX], slot, true, c.lx, c.ly);
     }
 }
 

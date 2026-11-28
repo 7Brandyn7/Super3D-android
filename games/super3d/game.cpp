@@ -55,6 +55,9 @@ struct GameOffsets {
     uint64_t camera_lerp_ro;
     uint64_t camera_speed_ro;
     uint64_t wiiu_physics_bss;
+    uint64_t stick_snap_11_ro;
+    uint64_t stick_snap_18_ro;
+    uint64_t player_actor_movement;
 };
 
 constexpr GameOffsets kOffsets100 = {
@@ -71,6 +74,9 @@ constexpr GameOffsets kOffsets100 = {
     0xd9fb08,
     0x1070218,
     0x1a09d98,
+    0xd9ec24,
+    0xd9ee80,
+    0x89e80,
 };
 
 constexpr GameOffsets kOffsets122 = {
@@ -87,6 +93,9 @@ constexpr GameOffsets kOffsets122 = {
     0xda7468,
     0x1077b84,
     0x1a11ee8,
+    0xda657c,
+    0xda67d8,
+    0x8a810,
 };
 
 const GameOffsets* g_off = &kOffsets100;
@@ -99,6 +108,7 @@ uint64_t g_main_base = 0;
 Fn g_orig_proc_frame = nullptr;
 Fn g_orig_controller_calc = nullptr;
 Fn g_orig_game_system_movement = nullptr;
+Fn g_orig_player_actor_movement = nullptr;
 Fn g_orig_model_drawer_draws[11]{};
 Fn g_fn_clear_graphics = nullptr;
 Fn g_fn_update_graphics = nullptr;
@@ -660,6 +670,21 @@ void hook_game_system_movement(CPU& c) {
             }
             st<uint8_t>(g_main_base + g_off->wiiu_physics_bss, want);
         }
+        if (g_main_base && g_off && g_off->stick_snap_11_ro && g_off->stick_snap_18_ro) {
+            const bool want_360 = overlay::analog_360();
+            static int s_logged_360 = -1;
+            if (s_logged_360 != int(want_360)) {
+                s_logged_360 = int(want_360);
+#ifdef _WIN32
+                DWORD old_prot = 0;
+                VirtualProtect(reinterpret_cast<void*>(g_main_base + g_off->stick_snap_11_ro), 4, PAGE_READWRITE, &old_prot);
+                VirtualProtect(reinterpret_cast<void*>(g_main_base + g_off->stick_snap_18_ro), 4, PAGE_READWRITE, &old_prot);
+#endif
+                st<float>(g_main_base + g_off->stick_snap_11_ro, want_360 ? 0.0f : 0.20420352f);
+                st<float>(g_main_base + g_off->stick_snap_18_ro, want_360 ? 0.0f : 0.31415927f);
+                log("sm3dw: analog_360=%d", want_360 ? 1 : 0);
+            }
+        }
         if (kit) {
             const uint64_t cam_dir = ld<uint64_t>(kit + 0x28);
             const uint64_t poser = cam_dir ? ld<uint64_t>(cam_dir + 0x30) : 0;
@@ -734,6 +759,12 @@ void patch_camera_constants() {
         patched_lerp ? 1 : 0, l0, l1, patched_speed ? 1 : 0, s2);
 }
 
+void hook_player_actor_movement(CPU& c) {
+    const uint64_t pi = c.x[0] ? ld<uint64_t>(c.x[0] + 0x1d8) : 0;
+    if (pi) st<uint8_t>(pi + 0xa0, overlay::analog_360() ? 1u : 0u);
+    g_orig_player_actor_movement(c);
+}
+
 void install_high_fps_hooks() {
     const ModuleInfo* main_info = game_lib().main;
     if (!main_info) return;
@@ -762,9 +793,11 @@ void install_high_fps_hooks() {
     if (g_main_base && g_off && g_off->wiiu_physics_bss) {
         st<uint8_t>(g_main_base + g_off->wiiu_physics_bss, overlay::wiiu_physics() ? 1u : 0u);
     }
-    log("sm3dw: high-fps hooks %s (v%s procFrame=%d ctrl=%d move=%d model=%d/%zu)",
+    const bool ok_pi =
+        install_hook(lm, g_off->player_actor_movement, &hook_player_actor_movement, g_orig_player_actor_movement);
+    log("sm3dw: high-fps hooks %s (v%s procFrame=%d ctrl=%d move=%d model=%d/%zu pm=%d)",
         g_hooks_installed ? "installed" : "FAILED", g_off->version, ok1 ? 1 : 0, ok2 ? 1 : 0, ok3 ? 1 : 0,
-        model_ok, std::size(g_off->model_drawer_draws));
+        model_ok, std::size(g_off->model_drawer_draws), ok_pi ? 1 : 0);
 }
 
 }  // namespace
