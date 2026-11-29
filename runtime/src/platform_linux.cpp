@@ -109,7 +109,9 @@ std::atomic<uint32_t> g_pixel_w{0}, g_pixel_h{0};
 namespace linux_host {
 SDL_Window* g_window = nullptr;
 SDL_AudioStream* g_stream = nullptr;
+std::atomic<float> g_audio_gain{1.0f};
 }  // namespace linux_host
+using linux_host::g_audio_gain;
 using linux_host::g_stream;
 using linux_host::g_window;
 
@@ -429,7 +431,7 @@ void window_size(uint32_t& w, uint32_t& h) {
 void screen_size(uint32_t& w, uint32_t& h) { window_size(w, h); }
 float default_render_scale() { return 1.0f; }
 
-// ---- audio: SDL3 stream, s16 stereo 48 kHz, fed from the queue of submitted buffers ----------------------------
+// ---- audio: SDL3 stream, s16 48 kHz (2 ch or 5.1), fed from the queue of submitted buffers --------------------
 
 namespace {
 struct Pending {
@@ -440,11 +442,16 @@ struct Pending {
 AudioDone g_done = nullptr;
 std::mutex g_audio;
 std::deque<Pending> g_pending;
+int g_audio_frame_bytes = 4;
 
 void SDLCALL audio_cb(void*, SDL_AudioStream* s, int additional, int) {
-    uint8_t buf[4096];
+    // 4080 is divisible by both 4 (2 ch s16) and 12 (6 ch s16) so 5.1 frames never split across chunks or silence padding.
+    uint8_t buf[4080];
+    const int frame_bytes = g_audio_frame_bytes;
     while (additional > 0) {
         int n = std::min<int>(additional, sizeof buf);
+        n -= n % frame_bytes;
+        if (n <= 0) break;
         int filled = 0;
         std::vector<void*> finished;
         {
@@ -473,12 +480,24 @@ bool audio_open(AudioDone done, int channels) {
     g_done = done;
     // Headless test runs (and NX_MUTE=1) are silent: no device, the callers pace themselves with a timer.
     if (headless() || std::getenv("NX_MUTE")) return false;
-    SDL_AudioSpec spec{SDL_AUDIO_S16LE, channels == 6 ? 6 : 2, 48000};
+    const int want_ch = channels == 6 ? 6 : 2;
+    // SDL_OpenAudioDeviceStream wraps the playback device in an AudioStream and opens 6-ch streams even on stereo-only
+    // Linux outputs; check the actual playback device channels first so hle_audio.cpp can fall back to stereo downmix.
+    if (want_ch == 6) {
+        SDL_AudioSpec dev_spec{};
+        if (!SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &dev_spec, nullptr) || dev_spec.channels < 6) {
+            log("audio: default device has %d channels (need 6 for 5.1)", dev_spec.channels);
+            return false;
+        }
+    }
+    SDL_AudioSpec spec{SDL_AUDIO_S16LE, want_ch, 48000};
+    g_audio_frame_bytes = want_ch * 2;
     g_stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, audio_cb, nullptr);
     if (!g_stream) {
         log("audio: no %d-ch device (%s)", spec.channels, SDL_GetError());
         return false;
     }
+    SDL_SetAudioStreamGain(g_stream, g_audio_gain.load(std::memory_order_relaxed));
     SDL_ResumeAudioStreamDevice(g_stream);
     return true;
 }

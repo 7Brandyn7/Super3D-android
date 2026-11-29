@@ -33,6 +33,7 @@ namespace nx::plat {
 
 namespace {
 
+using linux_host::g_audio_gain;
 using linux_host::g_stream;
 using linux_host::g_window;
 
@@ -70,12 +71,13 @@ std::atomic<bool> g_window_focused{true};
 std::atomic<bool> g_pause_in_background{false};
 
 void update_audio_gain(const overlay::Settings& s) {
-    if (!g_stream) return;
     const bool muted = s.muted || (s.mute_in_background && !g_window_focused.load(std::memory_order_relaxed)) || paused();
     const int percent = std::clamp(s.volume, 0, 200);
     const float gain = percent <= 100 ? (float(percent) / 100.0f) * (float(percent) / 100.0f)
                                       : float(percent) / 100.0f;
-    SDL_SetAudioStreamGain(g_stream, muted ? 0.0f : gain);
+    const float effective = muted ? 0.0f : gain;
+    g_audio_gain.store(effective, std::memory_order_relaxed);
+    if (g_stream) SDL_SetAudioStreamGain(g_stream, effective);
 }
 
 std::mutex g_posted_lock;

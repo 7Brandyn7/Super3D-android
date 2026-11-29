@@ -329,7 +329,7 @@ std::string default_data_root() {
 std::string data_root() {
     std::lock_guard lk(g_data_root_mutex);
     if (g_has_data_root_override) return g_data_root_value;
-    if (const char* r = std::getenv("NX_DATA_ROOT"); r && *r) return r;
+    if (const char* r = std::getenv("NX_DATA_ROOT"); r && *r) return clean_root_string(r);
     if (!g_data_root_loaded) {
         g_data_root_loaded = true;
         std::ifstream f(data_root_pointer_path());

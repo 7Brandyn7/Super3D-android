@@ -286,17 +286,7 @@ private:
     void run(std::vector<std::string> args) {
         int code = 1;
 #if defined(_WIN32)
-        auto wide = [](const std::string& s) {
-            int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
-            std::wstring w(size_t(std::max(1, n)) - 1, L'\0');
-            MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, w.data(), n);
-            return w;
-        };
-        std::wstring cmd;
-        for (const std::string& a : args) {
-            std::wstring w = wide(a);
-            cmd += (cmd.empty() ? L"\"" : L" \"") + w + L"\"";  // (no argument here ends in a backslash or has quotes)
-        }
+        std::wstring cmd = win_command_line(args);
         SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
         HANDLE rd = nullptr, wr = nullptr;
         CreatePipe(&rd, &wr, &sa, 0);

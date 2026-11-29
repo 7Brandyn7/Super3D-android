@@ -260,8 +260,7 @@ bool http_get(const std::string& url, std::string* body, const fs::path* to, std
 }
 
 int run_wait(const std::vector<std::string>& args) {
-    std::wstring cmd;
-    for (const std::string& a : args) cmd += (cmd.empty() ? L"\"" : L" \"") + wide(a) + L"\"";
+    std::wstring cmd = win_command_line(args);
     STARTUPINFOW si{sizeof si};
     PROCESS_INFORMATION pi{};
     if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
@@ -274,8 +273,7 @@ int run_wait(const std::vector<std::string>& args) {
 }
 
 void start_detached(const std::vector<std::string>& args) {
-    std::wstring cmd;
-    for (const std::string& a : args) cmd += (cmd.empty() ? L"\"" : L" \"") + wide(a) + L"\"";
+    std::wstring cmd = win_command_line(args);
     STARTUPINFOW si{sizeof si};
     PROCESS_INFORMATION pi{};
     if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, wide(str(prog())).c_str(), &si, &pi))
@@ -717,5 +715,34 @@ void page_updates(float k) {
     if (st == St::Failed || st == St::Current) rows::page_note(msg.c_str());
     rows::end();
 }
+
+#if defined(_WIN32)
+std::wstring win_command_line(const std::vector<std::string>& args) {
+    std::wstring cmd;
+    for (const std::string& a : args) {
+        if (!cmd.empty()) cmd += L' ';
+        const std::wstring w = wide(a);
+        cmd += L'"';
+        size_t backslashes = 0;
+        for (wchar_t ch : w) {
+            if (ch == L'\\') {
+                backslashes++;
+            } else if (ch == L'"') {
+                cmd.append(backslashes * 2 + 1, L'\\');
+                cmd += L'"';
+                backslashes = 0;
+            } else {
+                cmd.append(backslashes, L'\\');
+                cmd += ch;
+                backslashes = 0;
+            }
+        }
+        // Double trailing backslashes so they don't escape the closing quote.
+        cmd.append(backslashes * 2, L'\\');
+        cmd += L'"';
+    }
+    return cmd;
+}
+#endif
 
 }  // namespace nx::launcher
