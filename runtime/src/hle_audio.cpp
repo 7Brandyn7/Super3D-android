@@ -475,6 +475,8 @@ void render_submit() {
 void audio_render_thread(CPU& c) {
     plat::set_thread_name("audio");
     log("audio: render thread running");
+    // Open the host device before the first render so capture_device_sink sees the real channel count (not the 2 ch default).
+    device_open();
     uint64_t next = plat::monotonic_ns();
     for (;;) {
         if (plat::paused()) {

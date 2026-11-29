@@ -4,10 +4,13 @@
 
 #include <SDL3/SDL.h>
 
+#include <atomic>
+
 namespace nx::plat::linux_host {
 
 extern SDL_Window* g_window;        // made on the main thread (create_window)
 extern SDL_AudioStream* g_stream;   // null when muted or headless
+extern std::atomic<float> g_audio_gain;
 
 // Main thread.
 void load_player_settings();  // after SDL_Init: pc-settings.ini, applied, handed to the overlay
