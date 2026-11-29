@@ -1491,19 +1491,122 @@ void controls(MenuContext& c, const Labels& l) {
     rows::section(kHeaders[lang][1]);
 #if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
     if (rows::toggle(t.separate, &s.keyboard_separate, false, t.separate_help)) settings_changed(true);
+    static constexpr const char* kControlCameraText[13][8] = {
+        {"Mouse camera",
+         "Use mouse movement to control the camera (right stick). Press F1 to release the cursor.",
+         "Mouse sensitivity",
+         "Camera speed when Mouse camera is enabled.",
+         "Camera sensitivity",
+         "In-game camera rotation speed multiplier (Bowser's Fury / right stick).",
+         "Field of view",
+         "Adjusts the 3D camera field of view in both 3D World and Bowser's Fury."},
+        {"Telecamera con mouse",
+         "Usa il movimento del mouse per controllare la telecamera (levetta destra). Premi F1 per liberare il cursore.",
+         "Sensibilità mouse",
+         "Velocità della telecamera quando Telecamera con mouse è attiva.",
+         "Sensibilità telecamera",
+         "Moltiplicatore di velocità rotazione della telecamera in gioco (Bowser's Fury / levetta destra).",
+         "Campo visivo (FOV)",
+         "Regola il campo visivo della telecamera 3D sia in 3D World che in Bowser's Fury."},
+        {"Mauskamera",
+         "Steuert die Kamera mit der Mausbewegung (rechter Stick). F1 drücken, um den Mauszeiger freizugeben.",
+         "Mausempfindlichkeit",
+         "Kamerageschwindigkeit bei aktivierter Mauskamera.",
+         "Kameraempfindlichkeit",
+         "Multiplikator für die Kameradrehgeschwindigkeit im Spiel (Bowser's Fury / rechter Stick).",
+         "Sichtfeld (FOV)",
+         "Passt das 3D-Kamerasichtfeld in 3D World und Bowser's Fury an."},
+        {"Caméra souris",
+         "Utilise les mouvements de la souris pour contrôler la caméra (stick droit). Appuyez sur F1 pour libérer le curseur.",
+         "Sensibilité souris",
+         "Vitesse de la caméra lorsque Caméra souris est activée.",
+         "Sensibilité caméra",
+         "Multiplicateur de vitesse de rotation de la caméra en jeu (Bowser's Fury / stick droit).",
+         "Champ de vision (FOV)",
+         "Ajuste le champ de vision 3D dans 3D World et Bowser's Fury."},
+        {"Cámara con ratón",
+         "Usa el movimiento del ratón para controlar la cámara (stick derecho). Pulsa F1 para liberar el cursor.",
+         "Sensibilidad del ratón",
+         "Velocidad de la cámara cuando Cámara con ratón está activada.",
+         "Sensibilidad de cámara",
+         "Multiplicador de velocidad de rotación de la cámara en el juego (Bowser's Fury / stick derecho).",
+         "Campo de visión (FOV)",
+         "Ajusta el campo de visión de la cámara 3D tanto en 3D World como en Bowser's Fury."},
+        {"마우스 카메라",
+         "마우스 이동으로 카메라(오른쪽 스틱)를 조작합니다. F1을 누르면 커서 고정이 해제됩니다.",
+         "마우스 감도",
+         "마우스 카메라가 켜졌을 때의 카메라 속도입니다.",
+         "카메라 감도",
+         "게임 내 카메라 회전 속도 배율(바우저 퓨리 / 오른쪽 스틱)입니다.",
+         "시야각 (FOV)",
+         "3D 월드와 바우저 퓨리 모두에서 3D 카메라 시야각을 조절합니다."},
+        {"マウスカメラ",
+         "マウス移動でカメラ（右スティック）を操作します。F1キーでカーソルを解放できます。",
+         "マウス感度",
+         "マウスカメラ有効時のカメラ移動速度です。",
+         "カメラ感度",
+         "ゲーム内カメラの回転速度倍率（フューリーワールド / 右スティック）です。",
+         "視野角 (FOV)",
+         "3Dワールドとフューリーワールドの両方で3Dカメラの視野角を調整します。"},
+        {"كاميرا الفأرة",
+         "استخدم حركة الفأرة للتحكم في الكاميرا (العصا اليمنى). اضغط F1 لتحرير المؤشر.",
+         "حساسية الفأرة",
+         "سرعة الكاميرا عند تفعيل كاميرا الفأرة.",
+         "حساسية الكاميرا",
+         "مضاعف سرعة دوران الكاميرا داخل اللعبة (Bowser's Fury / العصا اليمنى).",
+         "مجال الرؤية (FOV)",
+         "يضبط مجال رؤية الكاميرا ثلاثية الأبعاد في كل من 3D World و Bowser's Fury."},
+        {"Камера мышью",
+         "Управление камерой движением мыши (правый стик). Нажмите F1, чтобы освободить курсор.",
+         "Чувствительность мыши",
+         "Скорость камеры при включённой камере мышью.",
+         "Чувствительность камеры",
+         "Множитель скорости вращения камеры в игре (Bowser's Fury / правый стик).",
+         "Поле зрения (FOV)",
+         "Регулирует поле зрения 3D-камеры как в 3D World, так и в Bowser's Fury."},
+        {"Fare kamerası",
+         "Kamerayı (sağ çubuk) fare hareketiyle kontrol eder. İmleci serbest bırakmak için F1'e basın.",
+         "Fare hassasiyeti",
+         "Fare kamerası etkinken kamera hızı.",
+         "Kamera hassasiyeti",
+         "Oyun içi kamera dönüş hızı çarpanı (Bowser's Fury / sağ çubuk).",
+         "Görüş alanı (FOV)",
+         "Hem 3D World hem de Bowser's Fury'de 3D kamera görüş alanını ayarlar."},
+        {"Muiscamera",
+         "Gebruik muisbewegingen om de camera (rechterstick) te besturen. Druk op F1 om de cursor vrij te geven.",
+         "Muisgevoeligheid",
+         "Camerasnelheid wanneer Muiscamera is ingeschakeld.",
+         "Cameragevoeligheid",
+         "Vermenigvuldigingsfactor voor de draaisnelheid van de camera in het spel (Bowser's Fury / rechterstick).",
+         "Gezichtsveld (FOV)",
+         "Past het 3D-cameragezichtsveld aan in zowel 3D World als Bowser's Fury."},
+        {"鼠标视角",
+         "使用鼠标移动控制视角（右摇杆）。按 F1 释放光标。",
+         "鼠标灵敏度",
+         "启用鼠标视角时的视角移动速度。",
+         "视角灵敏度",
+         "游戏内视角旋转速度倍率（狂怒世界 / 右摇杆）。",
+         "视野 (FOV)",
+         "调整 3D 世界和狂怒世界中的 3D 相机视野。"},
+        {"滑鼠視角",
+         "使用滑鼠移動控制視角（右搖桿）。按 F1 釋放游標。",
+         "滑鼠靈敏度",
+         "啟用滑鼠視角時的視角移動速度。",
+         "視角靈敏度",
+         "遊戲內視角旋轉速度倍率（狂怒世界 / 右搖桿）。",
+         "視野 (FOV)",
+         "調整 3D 世界與狂怒世界中的 3D 相機視野。"},
+    };
+    const char* const* cam = kControlCameraText[lang];
 #ifdef _WIN32
-    if (rows::toggle("Mouse camera", &s.mouse_camera, kDefaults.mouse_camera,
-                     "Use mouse movement to control the camera (right stick). Press F1 to release the cursor."))
+    if (rows::toggle(cam[0], &s.mouse_camera, kDefaults.mouse_camera, cam[1]))
         settings_changed(true);
-    if (rows::integer("Mouse sensitivity", &s.mouse_sensitivity, 10, 500, 10, kDefaults.mouse_sensitivity, "%d%%",
-                      "Camera speed when Mouse camera is enabled."))
+    if (rows::integer(cam[2], &s.mouse_sensitivity, 10, 500, 10, kDefaults.mouse_sensitivity, "%d%%", cam[3]))
         settings_changed(true);
 #endif
-    if (rows::integer("Camera sensitivity", &s.camera_sensitivity, 25, 300, 25, kDefaults.camera_sensitivity, "%d%%",
-                      "In-game camera rotation speed multiplier (Bowser's Fury / right stick)."))
+    if (rows::integer(cam[4], &s.camera_sensitivity, 25, 300, 25, kDefaults.camera_sensitivity, "%d%%", cam[5]))
         settings_changed(true);
-    if (rows::integer("Field of view", &s.fov_scale, 80, 150, 5, kDefaults.fov_scale, "%d%%",
-                      "Adjusts the 3D camera field of view in both 3D World and Bowser's Fury."))
+    if (rows::integer(cam[6], &s.fov_scale, 80, 150, 5, kDefaults.fov_scale, "%d%%", cam[7]))
         settings_changed(true);
     const auto device_names = plat::controller_names();
     std::array<std::string, 4> device_labels;
@@ -1769,9 +1872,23 @@ void system_tab(MenuContext& c, const Labels& l) {
         "在 Discord 上显示《超级马力欧兄弟 惊奇》的游玩状态。",
         "在 Discord 上顯示《超級瑪利歐兄弟 驚奇》的遊玩狀態。",
     };
+    static constexpr const char* kDiscordDescSm3dw[13] = {
+        "Show Super Mario 3D World + Bowser's Fury activity on Discord.",
+        "Mostra su Discord a cosa stai giocando in Super Mario 3D World + Bowser's Fury.",
+        "Zeigt deine Super Mario 3D World + Bowser's Fury-Aktivität auf Discord an.",
+        "Affiche votre activité Super Mario 3D World + Bowser's Fury sur Discord.",
+        "Muestra tu actividad de Super Mario 3D World + Bowser's Fury en Discord.",
+        "Discord에 슈퍼 마리오 3D 월드 + 퓨리 월드 플레이 상태를 표시합니다.",
+        "Discordにスーパーマリオ 3Dワールド + フューリーワールドのプレイ状況を表示します。",
+        "عرض نشاط Super Mario 3D World + Bowser's Fury على Discord.",
+        "Показывать активность Super Mario 3D World + Bowser's Fury в Discord.",
+        "Discord üzerinde Super Mario 3D World + Bowser's Fury etkinliğini gösterir.",
+        "Toont je Super Mario 3D World + Bowser's Fury-activiteit op Discord.",
+        "在 Discord 上显示《超级马力欧 3D 世界 + 狂怒世界》的游玩状态。",
+        "在 Discord 上顯示《超級瑪利歐 3D 世界 + 狂怒世界》的遊玩狀態。",
+    };
     const char* discord_desc = (std::strcmp(NX_GAME_NAME, "sm3dw") == 0 || std::strcmp(NX_GAME_NAME, "super3d") == 0)
-        ? (lang == 1 ? "Mostra su Discord a cosa stai giocando in Super Mario 3D World + Bowser's Fury."
-                     : "Show Super Mario 3D World + Bowser's Fury activity on Discord.")
+        ? kDiscordDescSm3dw[lang]
         : kDiscordDesc[lang];
     if (rows::toggle("Discord Rich Presence", &s.discord_rpc, kDefaults.discord_rpc, discord_desc))
         settings_changed(true);
@@ -1871,10 +1988,25 @@ void system_tab(MenuContext& c, const Labels& l) {
     }
     // Quit: A once arms it (the row pulses, "Press again to quit"), A again within 4 s quits as closing the window does
     // (the pipeline cache is saved); progress since the game's last save is lost
+    static constexpr const char* kQuitConfirm[13] = {
+        "Press again to quit",
+        "Premi ancora per uscire",
+        "Zum Beenden erneut drücken",
+        "Appuyez encore pour quitter",
+        "Pulsa de nuevo para salir",
+        "종료하려면 다시 누르세요",
+        "終了するにはもう一度押してください",
+        "اضغط مرة أخرى للخروج",
+        "Нажмите ещё раз для выхода",
+        "Çıkmak için tekrar basın",
+        "Druk nogmaals om af te sluiten",
+        "再按一次退出",
+        "再按一次結束遊戲",
+    };
     static double armed_at = -10;
     const bool armed = ImGui::GetTime() - armed_at < 4.0;
     rows::section(kCommon[lang][9]);
-    if (rows::action(kCommon[lang][10], armed ? "Press again to quit" : "", translated_desc(desc::quit, lang), true, armed)) {
+    if (rows::action(kCommon[lang][10], armed ? kQuitConfirm[lang] : "", translated_desc(desc::quit, lang), true, armed)) {
         if (armed) log("overlay: quit from the menu"), plat::exit_process(0);
         armed_at = ImGui::GetTime();
     }
@@ -1883,36 +2015,186 @@ void system_tab(MenuContext& c, const Labels& l) {
 }
 
 void network_tab(MenuContext& c) {
+    const int lang = std::clamp(c.settings.language, 0, 12);
+    struct NetworkLabels {
+        const char *online_desc, *online_enabled_speedrun, *online_enabled_restart, *online_disabled,
+            *signing_in, *not_signed_in, *sign_out, *sign_in, *auth_desc, *signed_out_note, *browser_opened_note;
+    };
+    static constexpr NetworkLabels kNetworkLabels[13] = {
+        {"Enable online multiplayer via Nextendo Network (requires sign-in and Wonder 1.2.1 NPLN patch).",
+         "Nextendo Online enabled (Speedrun options disabled).",
+         "Nextendo Online enabled (restart to apply).",
+         "Nextendo Online disabled.",
+         "Signing in (check browser)...",
+         "Not signed in",
+         "Nextendo Sign Out",
+         "Sign in with Nextendo",
+         "Authenticate your Nextendo account via OAuth 2.0 PKCE in your browser.",
+         "Signed out from Nextendo.",
+         "Browser opened for Nextendo OAuth login."},
+        {"Abilita il multigiocatore online tramite Nextendo Network (richiede l'accesso e la patch NPLN di Wonder 1.2.1).",
+         "Nextendo Online attivato (opzioni Speedrun disattivate).",
+         "Nextendo Online attivato (riavvia per applicare).",
+         "Nextendo Online disattivato.",
+         "Accesso in corso (controlla il browser)...",
+         "Accesso non effettuato",
+         "Disconnetti Nextendo",
+         "Accedi con Nextendo",
+         "Autentica il tuo account Nextendo tramite OAuth 2.0 PKCE nel browser.",
+         "Disconnesso da Nextendo.",
+         "Browser aperto per il login OAuth di Nextendo."},
+        {"Aktiviert Online-Mehrspieler über Nextendo Network (Anmeldung und Wonder-1.2.1-NPLN-Patch erforderlich).",
+         "Nextendo Online aktiviert (Speedrun-Optionen deaktiviert).",
+         "Nextendo Online aktiviert (Neustart erforderlich).",
+         "Nextendo Online deaktiviert.",
+         "Anmeldung läuft (Browser prüfen)...",
+         "Nicht angemeldet",
+         "Bei Nextendo abmelden",
+         "Mit Nextendo anmelden",
+         "Authentifiziere dein Nextendo-Konto per OAuth 2.0 PKCE im Browser.",
+         "Von Nextendo abgemeldet.",
+         "Browser für Nextendo-OAuth-Anmeldung geöffnet."},
+        {"Active le multijoueur en ligne via Nextendo Network (connexion et patch NPLN Wonder 1.2.1 requis).",
+         "Nextendo Online activé (options Speedrun désactivées).",
+         "Nextendo Online activé (redémarrez pour appliquer).",
+         "Nextendo Online désactivé.",
+         "Connexion en cours (vérifiez le navigateur)...",
+         "Non connecté",
+         "Se déconnecter de Nextendo",
+         "Se connecter avec Nextendo",
+         "Authentifiez votre compte Nextendo via OAuth 2.0 PKCE dans votre navigateur.",
+         "Déconnecté de Nextendo.",
+         "Navigateur ouvert pour la connexion OAuth Nextendo."},
+        {"Activa el multijugador en línea mediante Nextendo Network (requiere iniciar sesión y parche NPLN Wonder 1.2.1).",
+         "Nextendo Online activado (opciones de Speedrun desactivadas).",
+         "Nextendo Online activado (reinicia para aplicar).",
+         "Nextendo Online desactivado.",
+         "Iniciando sesión (revisa el navegador)...",
+         "Sesión no iniciada",
+         "Cerrar sesión en Nextendo",
+         "Iniciar sesión con Nextendo",
+         "Autentica tu cuenta Nextendo mediante OAuth 2.0 PKCE en el navegador.",
+         "Sesión cerrada en Nextendo.",
+         "Navegador abierto para iniciar sesión con Nextendo OAuth."},
+        {"Nextendo Network를 통한 온라인 멀티플레이를 활성화합니다(로그인 및 Wonder 1.2.1 NPLN 패치 필요).",
+         "Nextendo Online 활성화됨 (스피드런 옵션 비활성화).",
+         "Nextendo Online 활성화됨 (적용하려면 재시작).",
+         "Nextendo Online 비활성화됨.",
+         "로그인 중 (브라우저 확인)...",
+         "로그인되지 않음",
+         "Nextendo 로그아웃",
+         "Nextendo로 로그인",
+         "브라우저에서 OAuth 2.0 PKCE를 통해 Nextendo 계정을 인증합니다.",
+         "Nextendo에서 로그아웃되었습니다.",
+         "Nextendo OAuth 로그인을 위해 브라우저를 열었습니다."},
+        {"Nextendo Network経由のオンラインマルチプレイを有効にします（サインインとWonder 1.2.1 NPLNパッチが必要）。",
+         "Nextendo Onlineを有効にしました（スピードラン設定は無効化）。",
+         "Nextendo Onlineを有効にしました（再起動で適用）。",
+         "Nextendo Onlineを無効にしました。",
+         "サインイン中（ブラウザを確認）...",
+         "未サインイン",
+         "Nextendoからサインアウト",
+         "Nextendoでサインイン",
+         "ブラウザでOAuth 2.0 PKCEを使ってNextendoアカウントを認証します。",
+         "Nextendoからサインアウトしました。",
+         "Nextendo OAuthログイン用のブラウザを開きました。"},
+        {"تفعيل اللعب الجماعي عبر الإنترنت عبر Nextendo Network (يتطلب تسجيل الدخول وتصحيح NPLN Wonder 1.2.1).",
+         "تم تفعيل Nextendo Online (تم تعطيل خيارات Speedrun).",
+         "تم تفعيل Nextendo Online (أعد التشغيل للتطبيق).",
+         "تم تعطيل Nextendo Online.",
+         "جارٍ تسجيل الدخول (تحقق من المتصفح)...",
+         "غير مسجل الدخول",
+         "تسجيل الخروج من Nextendo",
+         "تسجيل الدخول عبر Nextendo",
+         "قم بمصادقة حساب Nextendo الخاص بك عبر OAuth 2.0 PKCE في المتصفح.",
+         "تم تسجيل الخروج من Nextendo.",
+         "تم فتح المتصفح لتسجيل دخول Nextendo OAuth."},
+        {"Включает сетевую игру через Nextendo Network (требуется вход и патч NPLN для Wonder 1.2.1).",
+         "Nextendo Online включён (опции спидрана отключены).",
+         "Nextendo Online включён (перезапустите для применения).",
+         "Nextendo Online отключён.",
+         "Выполняется вход (проверьте браузер)...",
+         "Вход не выполнен",
+         "Выйти из Nextendo",
+         "Войти через Nextendo",
+         "Авторизуйте аккаунт Nextendo через OAuth 2.0 PKCE в браузере.",
+         "Вы вышли из Nextendo.",
+         "Браузер открыт для входа через Nextendo OAuth."},
+        {"Nextendo Network üzerinden çevrimiçi çok oyunculuyu etkinleştirir (giriş ve Wonder 1.2.1 NPLN yaması gerekir).",
+         "Nextendo Online etkinleştirildi (Speedrun seçenekleri devre dışı).",
+         "Nextendo Online etkinleştirildi (uygulamak için yeniden başlatın).",
+         "Nextendo Online devre dışı bırakıldı.",
+         "Giriş yapılıyor (tarayıcıyı kontrol edin)...",
+         "Giriş yapılmadı",
+         "Nextendo Çıkış Yap",
+         "Nextendo ile Giriş Yap",
+         "Tarayıcınızda OAuth 2.0 PKCE ile Nextendo hesabınızı doğrulayın.",
+         "Nextendo oturumu kapatıldı.",
+         "Nextendo OAuth girişi için tarayıcı açıldı."},
+        {"Schakelt online multiplayer via Nextendo Network in (vereist inloggen en Wonder 1.2.1 NPLN-patch).",
+         "Nextendo Online ingeschakeld (Speedrun-opties uitgeschakeld).",
+         "Nextendo Online ingeschakeld (herstart om toe te passen).",
+         "Nextendo Online uitgeschakeld.",
+         "Inloggen (controleer browser)...",
+         "Niet ingelogd",
+         "Uitloggen bij Nextendo",
+         "Inloggen met Nextendo",
+         "Verifieer je Nextendo-account via OAuth 2.0 PKCE in je browser.",
+         "Uitgelogd bij Nextendo.",
+         "Browser geopend voor Nextendo OAuth-login."},
+        {"通过 Nextendo Network 启用在线多人游戏（需要登录及 Wonder 1.2.1 NPLN 补丁）。",
+         "已启用 Nextendo Online（已禁用速通选项）。",
+         "已启用 Nextendo Online（重启后生效）。",
+         "已禁用 Nextendo Online。",
+         "正在登录（请检查浏览器）...",
+         "未登录",
+         "退出 Nextendo",
+         "使用 Nextendo 登录",
+         "在浏览器中通过 OAuth 2.0 PKCE 验证您的 Nextendo 账号。",
+         "已退出 Nextendo。",
+         "已打开浏览器进行 Nextendo OAuth 登录。"},
+        {"透過 Nextendo Network 啟用線上多人遊戲（需要登入及 Wonder 1.2.1 NPLN 修補檔）。",
+         "已啟用 Nextendo Online（已停用速通選項）。",
+         "已啟用 Nextendo Online（重新啟動後套用）。",
+         "已停用 Nextendo Online。",
+         "正在登入（請檢查瀏覽器）...",
+         "未登入",
+         "登出 Nextendo",
+         "使用 Nextendo 登入",
+         "在瀏覽器中透過 OAuth 2.0 PKCE 驗證您的 Nextendo 帳號。",
+         "已登出 Nextendo。",
+         "已開啟瀏覽器進行 Nextendo OAuth 登入。"},
+    };
+    const NetworkLabels& nl = kNetworkLabels[lang];
     rows::begin("##network", c.height);
     const nextendo::Status nx_st = nextendo::status();
     bool nx_on = nx_st.enabled;
     rows::section("Nextendo Network");
-    if (rows::toggle("Nextendo Online", &nx_on, false,
-                     "Enable online multiplayer via Nextendo Network (requires sign-in and Wonder 1.2.1 NPLN patch).")) {
+    if (rows::toggle("Nextendo Online", &nx_on, false, nl.online_desc)) {
         nextendo::set_enabled(nx_on);
         if (nx_on && c.settings.speedrun_timer) {
             c.settings.speedrun_timer = false;
             settings_changed(true);
-            ui::notify("Nextendo Online enabled (Speedrun options disabled).");
+            ui::notify(nl.online_enabled_speedrun);
         } else {
-            ui::notify(nx_on ? "Nextendo Online enabled (restart to apply)." : "Nextendo Online disabled.");
+            ui::notify(nx_on ? nl.online_enabled_restart : nl.online_disabled);
         }
     }
     std::string acc_val = nx_st.login_in_progress
-        ? "Signing in (check browser)..."
+        ? nl.signing_in
         : (nx_st.signed_in
                ? (nx_st.username.empty() ? ("PID " + std::to_string(nx_st.pid))
                                          : (nx_st.username + " (" + nx_st.friend_code + ")"))
-               : (nx_st.last_error.empty() ? "Not signed in" : nx_st.last_error));
-    if (rows::action(nx_st.signed_in ? "Nextendo Sign Out" : "Sign in with Nextendo", acc_val.c_str(),
-                     "Authenticate your Nextendo account via OAuth 2.0 PKCE in your browser.",
+               : (nx_st.last_error.empty() ? nl.not_signed_in : nx_st.last_error));
+    if (rows::action(nx_st.signed_in ? nl.sign_out : nl.sign_in, acc_val.c_str(),
+                     nl.auth_desc,
                      !nx_st.login_in_progress, nx_st.signed_in)) {
         if (nx_st.signed_in) {
             nextendo::sign_out();
-            ui::notify("Signed out from Nextendo.");
+            ui::notify(nl.signed_out_note);
         } else {
             nextendo::begin_oauth_login();
-            ui::notify("Browser opened for Nextendo OAuth login.");
+            ui::notify(nl.browser_opened_note);
         }
     }
     rows::end();
