@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 
 #include <nx/game.h>
@@ -13,6 +14,8 @@
 #include "discord_rpc.h"
 #include "nextendo_client.h"
 #include "kernel.h"
+#include "launcher/game_version.h"
+#include "overlay/overlay.h"
 #if NX_HAS_LAUNCHER
 #include "launcher/launcher.h"
 #endif
@@ -151,12 +154,28 @@ void boot() {
     discord::init(is_sm3dw ? "1575321702089367775"
                            : "1573462667874537472");  // override via NX_DISCORD_APP_ID
     nextendo::init(plat::data_root());
+    auto enforce_online_version = [&]() {
+        if (!is_sm3dw) return;
+        const std::string root = plat::data_root();
+        const std::filesystem::path p(
+            std::u8string_view(reinterpret_cast<const char8_t*>(root.data()), root.size()));
+        const auto info = launcher::inspect_output_dir(p, "", "");
+        if (!info.installed_version.empty()) {
+            overlay::set_game_version(info.installed_version);
+            if (info.installed_version != "1.2.2" && nextendo::status().enabled) {
+                nextendo::set_enabled(false);
+                log("nextendo: disabled automatically (version '%s' != 1.2.2)", info.installed_version.c_str());
+            }
+        }
+    };
+    enforce_online_version();
     memory_init();
 #if NX_HAS_LAUNCHER
     // The start screen, when the game isn't set up or with --config: after the guest memory is reserved (so nothing it
     // allocates lands there), before the kernel and its watchdog start (the game hasn't, and isn't hung).
     launcher::run();
     if (std::strcmp(NX_GAME_NAME, "wonder") == 0) launcher::prepare_ultrawide_layouts();
+    enforce_online_version();
 #endif
     nextendo::start_session_heartbeat();
     kernel_init();

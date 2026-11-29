@@ -1094,6 +1094,7 @@ void install_high_fps_hooks() {
     const LoadedModule* lm = module_at(main_info->base);
     if (!lm) return;
     g_off = (main_info->text_size == 0x9c4a90 && main_info->ro_size == 0x8a2e84) ? &kOffsets122 : &kOffsets100;
+    overlay::set_game_version(g_off->version);
     g_main_base = lm->base;
     g_fn_clear_graphics = lm->table[g_off->live_actor_kit_clear_graphics / 4];
     g_fn_update_graphics = lm->table[g_off->live_actor_kit_update_graphics / 4];

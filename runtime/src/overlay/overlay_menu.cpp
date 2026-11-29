@@ -2168,16 +2168,45 @@ void network_tab(MenuContext& c) {
     const NetworkLabels& nl = kNetworkLabels[lang];
     rows::begin("##network", c.height);
     const nextendo::Status nx_st = nextendo::status();
-    bool nx_on = nx_st.enabled;
+    const std::string& gv = game_version();
+    const bool version_blocked = !gv.empty() && gv != "1.2.2";
+    bool nx_on = version_blocked ? false : nx_st.enabled;
+    if (version_blocked && nx_st.enabled) nextendo::set_enabled(false);
     rows::section("Nextendo Network");
-    if (rows::toggle("Nextendo Online", &nx_on, false, nl.online_desc)) {
+    if (version_blocked) {
+        static constexpr const char* kVerWarn[13] = {
+            "Nextendo Online is only supported on v1.2.2 and is disabled for this version.",
+            "Nextendo Online è supportato solo sulla v1.2.2 ed è disattivato per questa versione.",
+            "Nextendo Online wird nur auf v1.2.2 unterstützt und ist für diese Version deaktiviert.",
+            "Nextendo Online est uniquement pris en charge sur la v1.2.2 et est désactivé pour cette version.",
+            "Nextendo Online solo es compatible con la v1.2.2 y está desactivado para esta versión.",
+            "Nextendo Online은 v1.2.2에서만 지원되며 이 버전에서는 비활성화됩니다.",
+            "Nextendo Onlineはv1.2.2のみ対応しており、このバージョンでは無効になります。",
+            "Nextendo Online مدعوم فقط على الإصدار v1.2.2 وتم تعطيله لهذا الإصدار.",
+            "Nextendo Online поддерживается только в v1.2.2 и отключён для этой версии.",
+            "Nextendo Online yalnızca v1.2.2 sürümünde desteklenir ve bu sürüm için devre dışı bırakıldı.",
+            "Nextendo Online wordt alleen ondersteund op v1.2.2 en is uitgeschakeld voor deze versie.",
+            "Nextendo Online 仅支持 v1.2.2 版本，当前版本已自动禁用。",
+            "Nextendo Online 僅支援 v1.2.2 版本，目前版本已自動停用。",
+        };
+        rows::page_note(kVerWarn[lang]);
+        rows::disable_next();
+    }
+    if (rows::toggle("Nextendo Online", &nx_on, false, nl.online_desc) && !version_blocked) {
         nextendo::set_enabled(nx_on);
-        if (nx_on && c.settings.speedrun_timer) {
+        if (nx_on) {
+            const bool had_blocked = c.settings.speedrun_timer || c.settings.wiiu_physics || c.settings.analog_360;
             c.settings.speedrun_timer = false;
-            settings_changed(true);
-            ui::notify(nl.online_enabled_speedrun);
+            c.settings.wiiu_physics = false;
+            c.settings.analog_360 = false;
+            if (had_blocked) {
+                settings_changed(true);
+                ui::notify(nl.online_enabled_speedrun);
+            } else {
+                ui::notify(nl.online_enabled_restart);
+            }
         } else {
-            ui::notify(nx_on ? nl.online_enabled_restart : nl.online_disabled);
+            ui::notify(nl.online_disabled);
         }
     }
     std::string acc_val = nx_st.login_in_progress

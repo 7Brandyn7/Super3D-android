@@ -430,16 +430,18 @@ void set_low_vram_profile(bool on) {
     settings_changed(true);
 }
 
-bool wiiu_physics() { return g_settings.wiiu_physics; }
+bool wiiu_physics() { return g_settings.wiiu_physics && !nextendo::status().enabled; }
 
 void set_wiiu_physics(bool on) {
+    if (nextendo::status().enabled) on = false;
     g_settings.wiiu_physics = on;
     settings_changed(true);
 }
 
-bool analog_360() { return g_settings.analog_360; }
+bool analog_360() { return g_settings.analog_360 && !nextendo::status().enabled; }
 
 void set_analog_360(bool on) {
+    if (nextendo::status().enabled) on = false;
     g_settings.analog_360 = on;
     settings_changed(true);
 }

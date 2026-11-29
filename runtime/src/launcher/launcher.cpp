@@ -29,6 +29,7 @@
 #include <nx/runtime.h>
 
 #include "discord_rpc.h"
+#include "nextendo_client.h"
 #include "imgui.h"
 #include "launcher/game_version.h"
 #include "launcher/test_pad.h"
@@ -1586,15 +1587,21 @@ void page_mods() {
 
 void page_cheats() {
     rows::begin("##cheats", ImGui::GetContentRegionAvail().y);
+    const bool online_on = nextendo::status().enabled;
+    if (online_on) {
+        rows::page_note("Nextendo Online is active. Disable Nextendo Online in the Network tab to enable cheats.");
+    }
     rows::section(lt(LtCheats));
-    bool wiiu = overlay::wiiu_physics();
+    bool wiiu = online_on ? false : overlay::wiiu_physics();
+    if (online_on) rows::disable_next();
     if (rows::toggle("Wii U Movement and Physics", &wiiu, false,
                      "Restores the original Wii U movement speed and physics (PlayerConstOld) instead of the faster "
-                     "Switch / Bowser's Fury tuning. Applies on stage load or restart."))
+                     "Switch / Bowser's Fury tuning. Applies on stage load or restart.") && !online_on)
         overlay::set_wiiu_physics(wiiu);
-    bool a360 = overlay::analog_360();
+    bool a360 = online_on ? false : overlay::analog_360();
+    if (online_on) rows::disable_next();
     if (rows::toggle("360° Analog Control", &a360, false,
-                     "Disables the 8-way analog stick angle snapping in 3D World for full 360-degree movement."))
+                     "Disables the 8-way analog stick angle snapping in 3D World for full 360-degree movement.") && !online_on)
         overlay::set_analog_360(a360);
     rows::end();
 }
