@@ -14,6 +14,14 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <csetjmp>
+#include <windows.h>
+#endif
+
 #include "nvn_pipeline.h"
 #include "nvn_pipeline_async.h"
 #include "nvn_shader_prepare.h"
@@ -200,9 +208,50 @@ bool warm_compute(const ShaderInfo* cs, const ProgramLayout& layout, VkShaderMod
     return true;
 }
 
+#ifdef _WIN32
+thread_local std::jmp_buf* g_seh_jmp = nullptr;
+thread_local unsigned long g_seh_exc = 0;
+
+LONG CALLBACK amd_precompile_veh(EXCEPTION_POINTERS* ep) {
+    if (g_seh_jmp && ep && ep->ExceptionRecord) {
+        const DWORD code = ep->ExceptionRecord->ExceptionCode;
+        if (code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_ILLEGAL_INSTRUCTION ||
+            code == EXCEPTION_INT_DIVIDE_BY_ZERO || code == EXCEPTION_STACK_OVERFLOW) {
+            g_seh_exc = code;
+            std::longjmp(*g_seh_jmp, 1);
+        }
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+bool create_graphics_pipeline_seh(VkDevice dev, VkPipelineCache cache, const VkGraphicsPipelineCreateInfo* ci,
+                                  VkPipeline* out, VkResult* out_res, unsigned long* out_exc) {
+    void* veh = AddVectoredExceptionHandler(1, amd_precompile_veh);
+    std::jmp_buf buf;
+    g_seh_jmp = &buf;
+    g_seh_exc = 0;
+    bool ok = true;
+    if (setjmp(buf) == 0) {
+        *out_res = p_vkCreateGraphicsPipelines(dev, cache, 1, ci, nullptr, out);
+    } else {
+        *out_exc = g_seh_exc;
+        *out = VK_NULL_HANDLE;
+        *out_res = VK_ERROR_UNKNOWN;
+        ok = false;
+    }
+    g_seh_jmp = nullptr;
+    if (veh) RemoveVectoredExceptionHandler(veh);
+    return ok;
+}
+#endif
+
 bool warm_graphics(const ShaderInfo* vs, const ShaderInfo* fs, const ProgramLayout& layout,
-                   VkShaderModule vm, VkShaderModule fm) {
+                   VkShaderModule vm, VkShaderModule fm, bool amd_win) {
     if (!vs || !vm || (fs && !fm)) return false;
+    if (amd_win && fs && fs->hash == "84649bb8bbed3747") {
+        log("nvn/vk: skipping known amdvlk64 crash shader %s + %s", vs->hash.c_str(), fs->hash.c_str());
+        return false;
+    }
     VkPipelineShaderStageCreateInfo stages[2]{};
     stages[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
     stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
@@ -284,7 +333,21 @@ bool warm_graphics(const ShaderInfo* vs, const ShaderInfo* fs, const ProgramLayo
     ci.pDynamicState = &dy;
     ci.layout = layout.layout;
     VkPipeline pipeline = VK_NULL_HANDLE;
-    const VkResult result = p_vkCreateGraphicsPipelines(vk_device(), pipeline_cache(), 1, &ci, nullptr, &pipeline);
+    VkResult result = VK_SUCCESS;
+#ifdef _WIN32
+    if (amd_win) {
+        unsigned long exc = 0;
+        if (!create_graphics_pipeline_seh(vk_device(), pipeline_cache(), &ci, &pipeline, &result, &exc)) {
+            log("nvn/vk: startup graphics pipeline for %s + %s crashed driver (0x%08lx), skipping",
+                vs->hash.c_str(), fs ? fs->hash.c_str() : "<no fragment>", exc);
+            return false;
+        }
+    } else {
+        result = p_vkCreateGraphicsPipelines(vk_device(), pipeline_cache(), 1, &ci, nullptr, &pipeline);
+    }
+#else
+    result = p_vkCreateGraphicsPipelines(vk_device(), pipeline_cache(), 1, &ci, nullptr, &pipeline);
+#endif
     if (result != VK_SUCCESS) {
         log("nvn/vk: startup graphics pipeline for %s + %s failed (%d)", vs->hash.c_str(),
             fs ? fs->hash.c_str() : "<no fragment>", int(result));
@@ -450,11 +513,11 @@ void prepare_shader_catalog() {
             }
             const uint32_t unwritten = unwritten_inputs(vs, fs);
             const VkShaderModule vm = get_module(vi, 0), fm = fs ? get_module(fi, unwritten) : VK_NULL_HANDLE;
-            batch.push_back([vs, fs, layout, vm, fm, trace_this, prog_idx, total, &compiled, &failed] {
+            batch.push_back([vs, fs, layout, vm, fm, trace_this, prog_idx, total, amd_win, &compiled, &failed] {
                 if (trace_this)
                     log("nvn/vk: precompile [%llu/%llu] vs=%s fs=%s", (unsigned long long)prog_idx,
                         (unsigned long long)total, vs->hash.c_str(), fs->hash.c_str());
-                (warm_graphics(vs, fs, *layout, vm, fm) ? compiled : failed)++;
+                (warm_graphics(vs, fs, *layout, vm, fm, amd_win) ? compiled : failed)++;
             });
         } else {
             failed++;
