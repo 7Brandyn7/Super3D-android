@@ -1,0 +1,55 @@
+name: Build Linux (Super3D)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths:
+      - 'runtime/**'
+      - 'games/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/build-linux.yml'
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ca-certificates curl git ninja-build pkg-config clang lld llvm \
+            libvulkan-dev glslang-tools \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
+            libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl-dev libgl-dev libdrm-dev libgbm-dev \
+            libpulse-dev libasound2-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev libibus-1.0-dev
+
+      - name: Configure CMake
+        run: |
+          cmake -S . -B build-linux -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DNX_GAME=super3d \
+            -DNX_GAME_LIBRARY=ON \
+            -DNX_SDL_BUNDLED=ON \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DNX_GEN_DIR="$PWD/build-linux/no-gen"
+
+      - name: Build Super3D
+        run: |
+          ninja -C build-linux -j"$(nproc)" super3d
+
+      - name: Package artifact
+        run: |
+          mkdir -p dist-linux
+          cp build-linux/Super3D dist-linux/
+          if [ -f build-linux/Super3D-launcher ]; then cp build-linux/Super3D-launcher dist-linux/; fi
+          chmod +x dist-linux/*
+
+      - name: Upload Linux binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Super3D-Linux-x64-dev
+          path: dist-linux/*
