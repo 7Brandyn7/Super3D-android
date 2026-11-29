@@ -439,8 +439,8 @@ void show_error_variant(CPU& c) {
     if (p >= 0x100000 && (p & 3) == 0) {
         for (int i = 0; i < 4; ++i) w[i] = ld<uint32_t>(p + i * 4);
     }
-    log("nn::err::%s(ptr=%#llx w=[%#x, %#x, %#x, %#x]) lr=%llx", hle_current_name(), (unsigned long long)p,
-        w[0], w[1], w[2], w[3], (unsigned long long)c.x[30]);
+    log("nn::err::%s(ptr=%#llx w=[%#x, %#x, %#x, %#x]) lr=%s", hle_current_name(), (unsigned long long)p,
+        w[0], w[1], w[2], w[3], describe(c.x[30]).c_str());
 }
 
 uint32_t detect_local_ipv4_be() {
@@ -1697,8 +1697,11 @@ NX_HLE("_ZN2nn6socket10InitializeEPvmmi", sock_init);
 NX_HLE("_ZN2nn6socket8FinalizeEv", ok);
 NX_HLE("_ZN2nn6socket6SocketENS0_6FamilyENS0_4TypeENS0_8ProtocolE", sock_socket);
 NX_HLE("_ZN2nn6socket6SocketEiii", sock_socket);
+NX_HLE("_ZN2nn6socket12SocketExemptENS0_6FamilyENS0_4TypeENS0_8ProtocolE", sock_socket);
+NX_HLE("_ZN2nn6socket12SocketExemptEiii", sock_socket);
 NX_HLE("_ZN2nn6socket7ConnectEiPKNS0_8SockAddrEj", sock_connect);
 NX_HLE("_ZN2nn6socket7ConnectEiPK8sockaddrj", sock_connect);
+NX_HLE("_ZN2nn6socket11GetSockNameEiP8sockaddrPj", sock_getsockname);
 NX_HLE("_ZN2nn6socket4BindEiPKNS0_8SockAddrEj", sock_bind);
 NX_HLE("_ZN2nn6socket4BindEiPK8sockaddrj", sock_bind);
 NX_HLE("_ZN2nn6socket6ListenEii", minus_one);
@@ -1712,6 +1715,7 @@ NX_HLE("_ZN2nn6socket6SendToEiPKvmiPK8sockaddrj", sock_sendto);
 NX_HLE("_ZN2nn6socket8RecvFromEiPvmNS0_7MsgFlagEPNS0_8SockAddrEPj", sock_recvfrom);
 NX_HLE("_ZN2nn6socket8RecvFromEiPvmiP8sockaddrPj", sock_recvfrom);
 NX_HLE("_ZN2nn6socket4PollEP6pollfdmi", sock_poll);
+NX_HLE("_ZN2nn6socket4PollEPNS0_6PollFdEmi", sock_poll);
 NX_HLE("_ZN2nn6socket7EventFdEmNS0_12EventFdFlagsE", sock_eventfd);
 NX_HLE("_ZN2nn6socket11EventFdReadEiPm", sock_eventfd_read);
 NX_HLE("_ZN2nn6socket12EventFdWriteEim", sock_eventfd_write);
@@ -1721,8 +1725,12 @@ NX_HLE("_ZN2nn6socket5FcntlEiiz", sock_fcntl);
 NX_HLE("_ZN2nn6socket6SelectEiPNS0_5FdSetES2_S2_PNS0_7TimeValE", minus_one);
 NX_HLE("_ZN2nn6socket8ShutdownEiNS0_14ShutdownMethodE", sock_shutdown);
 NX_HLE("_ZN2nn6socket8ShutdownEii", sock_shutdown);
-NX_HLE("_ZN2nn6socket10GetSockOptEiNS0_5LevelENS0_6OptionEPvPj", minus_one);
+NX_HLE("_ZN2nn6socket10GetSockOptEiNS0_5LevelENS0_6OptionEPvPj", sock_getsockopt);
+NX_HLE("_ZN2nn6socket10GetSockOptEiiiPvPj", sock_getsockopt);
 NX_HLE("_ZN2nn6socket10SetSockOptEiNS0_5LevelENS0_6OptionEPKvj", sock_setsockopt);
+NX_HLE("_ZN2nn6socket10SetSockOptEiiiPKvj", sock_setsockopt);
+NX_HLE("_ZN2nn6socket11GetSockNameEiPNS0_8SockAddrEPj", sock_getsockname);
+NX_HLE("_ZN2nn6socket11GetPeerNameEiPNS0_8SockAddrEPj", sock_getpeername);
 NX_HLE("_ZN2nn6socket12GetLastErrorEv", sock_last_errno);
 NX_HLE("_ZN2nn6socket12GetLastErrnoEv", sock_last_errno);
 NX_HLE("_ZN2nn6socket11GAIStrErrorENS0_7AiErrnoE", sock_gai_strerror);
