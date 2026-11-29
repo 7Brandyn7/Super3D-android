@@ -867,6 +867,23 @@ void curl_thunk_51fe08_122(CPU& c) {
 
 void curl_clear_660_122(CPU& c) { st<uint64_t>(c.x[1] + 0x660, 0); }
 void curl_ret_zero_122(CPU& c) { c.x[0] = 0; }
+void curl_hash_dtor_4ee4d4_122(CPU& c) {
+    const uint64_t hash = c.x[0];
+    const uint64_t elem = c.x[1];
+    const uint64_t ptr = ld<uint64_t>(elem + 0x18);
+    if (ptr) {
+        const uint64_t dtor = ld<uint64_t>(hash + 0x18);
+        if (dtor) {
+            c.x[0] = ptr;
+            guest_call(c, dtor);
+        }
+        st<uint64_t>(elem + 0x18, 0);
+    }
+    st<uint64_t>(elem + 0x20, 0);
+    c.x[0] = elem;
+    if (g_fn_curl_done_511d90) g_fn_curl_done_511d90(c);
+}
+
 void curl_alloc16_122(CPU& c) {
     const uint64_t out_ptr = c.x[1];
     c.x[0] = 1;
@@ -963,6 +980,8 @@ void install_high_fps_hooks() {
             g_fn_curl_calloc_511dc0 = lm->table[0x511dc0 / 4];
             lm->table[0x4ec9cc / 4] = &curl_alloc16_122;
         }
+        if (0x4ee4d4 < main_info->text_size && !lm->table[0x4ee4d4 / 4])
+            lm->table[0x4ee4d4 / 4] = &curl_hash_dtor_4ee4d4_122;
         if (0x4ed0a4 < main_info->text_size && !lm->table[0x4ed0a4 / 4]) {
             g_fn_curl_getaddr_4eea1c = lm->table[0x4eea1c / 4];
             g_fn_curl_errno_9c2de0 = lm->table[0x9c2de0 / 4];
