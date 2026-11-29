@@ -857,6 +857,25 @@ Fn g_fn_curl_lock_9c2ed0 = nullptr;
 Fn g_fn_curl_unlock_9c2ee0 = nullptr;
 Fn g_fn_curl_free_4ed054 = nullptr;
 Fn g_fn_curl_done_511d90 = nullptr;
+Fn g_fn_curl_calloc_511dc0 = nullptr;
+Fn g_fn_curl_51fbb8 = nullptr;
+
+void curl_thunk_51fe08_122(CPU& c) {
+    c.x[0] = c.x[1];
+    if (g_fn_curl_51fbb8) g_fn_curl_51fbb8(c);
+}
+
+void curl_clear_660_122(CPU& c) { st<uint64_t>(c.x[1] + 0x660, 0); }
+void curl_ret_zero_122(CPU& c) { c.x[0] = 0; }
+void curl_alloc16_122(CPU& c) {
+    const uint64_t out_ptr = c.x[1];
+    c.x[0] = 1;
+    c.x[1] = 0x10;
+    if (g_fn_curl_calloc_511dc0) g_fn_curl_calloc_511dc0(c);
+    const uint64_t p = c.x[0];
+    st<uint64_t>(out_ptr, p);
+    c.x[0] = p ? 0u : 0x1bu;
+}
 
 void curl_getaddrinfo_thread_122(CPU& c) {
     const uint64_t tsd = c.x[0];
@@ -926,6 +945,24 @@ void install_high_fps_hooks() {
             lm->table[0x50d8d4 / 4] = &noop_ret_122;
         if (0x51fe04 < main_info->text_size && !lm->table[0x51fe04 / 4])
             lm->table[0x51fe04 / 4] = &noop_ret_122;
+        if (0x51fe08 < main_info->text_size && !lm->table[0x51fe08 / 4]) {
+            g_fn_curl_51fbb8 = lm->table[0x51fbb8 / 4];
+            lm->table[0x51fe08 / 4] = &curl_thunk_51fe08_122;
+        }
+        if (0x4ec980 < main_info->text_size && !lm->table[0x4ec980 / 4])
+            lm->table[0x4ec980 / 4] = &curl_clear_660_122;
+        if (0x4ec988 < main_info->text_size && !lm->table[0x4ec988 / 4])
+            lm->table[0x4ec988 / 4] = &curl_ret_zero_122;
+        if (0x4ec990 < main_info->text_size && !lm->table[0x4ec990 / 4]) {
+            g_fn_curl_calloc_511dc0 = lm->table[0x511dc0 / 4];
+            lm->table[0x4ec990 / 4] = &curl_alloc16_122;
+        }
+        if (0x4ec9c8 < main_info->text_size && !lm->table[0x4ec9c8 / 4])
+            lm->table[0x4ec9c8 / 4] = lm->table[0x511d90 / 4];
+        if (0x4ec9cc < main_info->text_size && !lm->table[0x4ec9cc / 4]) {
+            g_fn_curl_calloc_511dc0 = lm->table[0x511dc0 / 4];
+            lm->table[0x4ec9cc / 4] = &curl_alloc16_122;
+        }
         if (0x4ed0a4 < main_info->text_size && !lm->table[0x4ed0a4 / 4]) {
             g_fn_curl_getaddr_4eea1c = lm->table[0x4eea1c / 4];
             g_fn_curl_errno_9c2de0 = lm->table[0x9c2de0 / 4];
