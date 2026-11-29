@@ -4,6 +4,7 @@
 #include "hle_net.h"
 #include "nextendo_client.h"
 
+#include <nx/game.h>
 #include <nx/runtime.h>
 
 #include <algorithm>
@@ -67,7 +68,7 @@ std::shared_ptr<Service> make_friend_service() {
                 const size_t nlen = std::min<size_t>(f.username.size(), 32);
                 std::memcpy(entry + 0x18, f.username.data(), nlen);
                 // +0x40: FriendPresence (LastPlayedApplication at +0x00, LastUpdateTime at +0x10, Status at +0x18, SameApp at +0x1c)
-                const uint64_t title_id = 0x010015100B514000ULL;
+                const uint64_t title_id = game::kInfo.program_id ? game::kInfo.program_id : 0x010015100B514000ULL;
                 std::memcpy(entry + 0x40, &title_id, sizeof(uint64_t));
                 std::memcpy(entry + 0x48, &title_id, sizeof(uint64_t));
                 const int64_t now_ts = std::time(nullptr);
@@ -80,7 +81,7 @@ std::shared_ptr<Service> make_friend_service() {
             }
         }
         log("friend: GetFriendList(off=%u) -> %u", offset, written);
-        {
+        if (game::kInfo.program_id == 0x010015100B514000ull) {
             constexpr uint64_t main_base = 0x4000000000ull;
             const uint64_t g1 = ld<uint64_t>(main_base + 0x37be340);
             const uint64_t g1_90 = (g1 >= 0x1000000) ? ld<uint64_t>(g1 + 0x90) : 0;

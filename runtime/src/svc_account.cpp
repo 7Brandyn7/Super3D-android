@@ -5,6 +5,10 @@
 #include "profile_image.h"
 #include "hle_net.h"
 #include "nextendo_client.h"
+#include "overlay/overlay.h"
+
+#include <nx/game.h>
+#include <nx/runtime.h>
 
 #include <algorithm>
 #include <fstream>
@@ -132,9 +136,13 @@ std::shared_ptr<Service> manager_for_application() {
         };
         ctx->cmds[1] = [](IpcCtx&) { return 0u; };                             // Cancel
         ctx->cmds[2] = [](IpcCtx& ac) { ac.push<uint8_t>(1); return 0u; };   // HasDone = true
-        ctx->cmds[3] = [](IpcCtx&) {                                           // GetResult
+        auto baas_version = []() -> std::string {
+            if (!overlay::game_version().empty()) return overlay::game_version();
+            return game::kInfo.program_id == 0x010028600EBDA000ull ? "1.2.2" : "1.2.1";
+        };
+        ctx->cmds[3] = [baas_version](IpcCtx&) {  // GetResult
             if (!net::online_enabled()) return (124u << 9) | 200u;
-            const std::string tok = nextendo::get_baas_id_token("1.2.1");
+            const std::string tok = nextendo::get_baas_id_token(baas_version());
             log("acc: AsyncContext::GetResult -> tok_len=%zu", tok.size());
             return tok.empty() ? ((124u << 9) | 200u) : 0u;
         };
@@ -142,7 +150,9 @@ std::shared_ptr<Service> manager_for_application() {
         return 0u;
     };
     s->cmds[3] = [](IpcCtx& c) {  // LoadIdTokenCache(out buffer) -> u32 size
-        const std::string jwt = nextendo::get_baas_id_token("1.2.1");
+        const std::string& gv = overlay::game_version();
+        const std::string jwt = nextendo::get_baas_id_token(
+            !gv.empty() ? gv : (game::kInfo.program_id == 0x010028600EBDA000ull ? "1.2.2" : "1.2.1"));
         Buffer out = c.out_buf(0);
         const uint32_t n = (out.addr && !jwt.empty()) ? uint32_t(std::min<size_t>(out.size, jwt.size())) : 0u;
         if (n) std::memcpy(reinterpret_cast<void*>(out.addr), jwt.data(), n);
