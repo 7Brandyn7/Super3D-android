@@ -1665,7 +1665,7 @@ NX_HLE("_ZN2nn6socket12GetLastErrorEv", sock_last_errno);
 NX_HLE("_ZN2nn6socket12GetLastErrnoEv", sock_last_errno);
 NX_HLE("_ZN2nn6socket11GAIStrErrorENS0_7AiErrnoE", sock_gai_strerror);
 NX_HLE("_ZN2nn6socket11GetAddrInfoEPKcS2_PKNS0_8AddrInfoEPPS3_", sock_getaddrinfo_cpp);
-NX_HLE("_ZN2nn6socket11GetAddrInfoEPKcS2_PK8addrinfoPPS3_", sock_getaddrinfo_cpp);
+NX_HLE("_ZN2nn6socket11GetAddrInfoEPKcS2_PK8addrinfoPPS3_", sock_getaddrinfo_c);
 NX_HLE("_ZN2nn6socket12FreeAddrInfoEPNS0_8AddrInfoE", sock_freeaddrinfo);
 NX_HLE("_ZN2nn6socket12FreeAddrInfoEP8addrinfo", sock_freeaddrinfo);
 NX_HLE("_ZN2nn6socket8InetNtopEiPKvPcj", sock_inet_ntop);
