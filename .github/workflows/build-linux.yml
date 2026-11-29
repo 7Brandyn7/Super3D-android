@@ -1,4 +1,4 @@
-name: Build Linux (Super3D)
+name: Build Linux (Super3D AppImage)
 
 on:
   workflow_dispatch:
@@ -7,6 +7,7 @@ on:
     paths:
       - 'runtime/**'
       - 'games/**'
+      - 'tools/**'
       - 'CMakeLists.txt'
       - '.github/workflows/build-linux.yml'
 
@@ -16,40 +17,42 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install build dependencies
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install build dependencies and Clang 21
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            ca-certificates curl git ninja-build pkg-config clang lld llvm \
+            ca-certificates curl git file xz-utils patchelf make ninja-build pkg-config python3 \
+            g++ gpg-agent software-properties-common \
             libvulkan-dev glslang-tools \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
             libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl-dev libgl-dev libdrm-dev libgbm-dev \
             libpulse-dev libasound2-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev libibus-1.0-dev
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
+          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-21 main" | sudo tee /etc/apt/sources.list.d/llvm.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-21 lld-21 llvm-21
+          for t in clang clang++ ld.lld llvm-ar llvm-nm llvm-ranlib llvm-strip; do
+            sudo ln -sf "$t-21" "/usr/bin/$t"
+          done
 
-      - name: Configure CMake
+      - name: Publish spirv_harness
         run: |
-          cmake -S . -B build-linux -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DNX_GAME=super3d \
-            -DNX_GAME_LIBRARY=ON \
-            -DNX_SDL_BUNDLED=ON \
-            -DCMAKE_C_COMPILER=clang \
-            -DCMAKE_CXX_COMPILER=clang++ \
-            -DNX_GEN_DIR="$PWD/build-linux/no-gen"
+          dotnet publish tools/maxwell/spirv_harness/SpirvHarness.csproj \
+            -c Release -r linux-x64 --self-contained -o "$PWD/build/translator"
 
-      - name: Build Super3D
+      - name: Build AppImage and tarball
         run: |
-          ninja -C build-linux -j"$(nproc)" super3d
+          TRANSLATOR="$PWD/build/translator" PYTHON=python3 bash tools/linux/package.sh
 
-      - name: Package artifact
-        run: |
-          mkdir -p dist-linux
-          cp build-linux/Super3D dist-linux/
-          if [ -f build-linux/Super3D-launcher ]; then cp build-linux/Super3D-launcher dist-linux/; fi
-          chmod +x dist-linux/*
-
-      - name: Upload Linux binary artifact
+      - name: Upload Linux AppImage artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Super3D-Linux-x64-dev
-          path: dist-linux/*
+          name: Super3D-Linux-x64-AppImage-dev
+          path: |
+            build/dist/*.AppImage
+            build/dist/*.tar.gz
