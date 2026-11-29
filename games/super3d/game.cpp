@@ -982,6 +982,8 @@ void install_high_fps_hooks() {
         }
         if (0x4ee4d4 < main_info->text_size && !lm->table[0x4ee4d4 / 4])
             lm->table[0x4ee4d4 / 4] = &curl_hash_dtor_4ee4d4_122;
+        if (0x4ec148 < main_info->text_size && !lm->table[0x4ec148 / 4])
+            lm->table[0x4ec148 / 4] = lm->table[0x4ec3f8 / 4];
         if (0x4ed0a4 < main_info->text_size && !lm->table[0x4ed0a4 / 4]) {
             g_fn_curl_getaddr_4eea1c = lm->table[0x4eea1c / 4];
             g_fn_curl_errno_9c2de0 = lm->table[0x9c2de0 / 4];
