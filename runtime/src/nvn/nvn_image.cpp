@@ -52,9 +52,12 @@ float render_scale_for(const Texture& texture) {
     const bool target_2d = texture.target == 1 || texture.target == 4;
     const bool eligible = render_target && uncompressed && target_2d && texture.width >= 16 &&
                           texture.height >= 9;
-    const int64_t ratio_width = int64_t(texture.width) * 9, ratio_height = int64_t(texture.height) * 16;
+    const uint32_t base_width =
+        texture.uw ? std::max(1u, uint32_t(std::lround(double(texture.width) / double(uw_factor()))))
+                   : texture.width;
+    const int64_t ratio_width = int64_t(base_width) * 9, ratio_height = int64_t(texture.height) * 16;
     const int64_t tol = std::max<int64_t>(16, int64_t(texture.height) / 4);
-    const bool wide = std::abs(ratio_width - ratio_height) <= tol;
+    const bool wide = texture.uw || std::abs(ratio_width - ratio_height) <= tol;
     const bool is_wonder = nx::game::kInfo.program_id == 0x010015100B514000ull;
     // Wonder's D24 shadow maps (NVN format 0x32) are square and track the guest's dynamic scene size
     // at about 16/15 of its width. Other games (e.g. SM3DW) use non-16:9 depth/depth-stencil shadow maps
@@ -69,8 +72,8 @@ float render_scale_for(const Texture& texture) {
     if (!target_width) return shadow_depth ? shadow_mult : 1.0f;  // Original / dynamic
     static float scene_scale = 0.0f;  // the last full-size game target determines scale for its smaller post passes
     if (scene_scale == 0.0f) scene_scale = float(target_width) / 1920.0f;
-    if (eligible && wide && (texture.flags & 0x8) && texture.width >= 1280) {
-        scene_scale = float(target_width) / float(texture.width);
+    if (eligible && wide && (texture.flags & 0x8) && base_width >= 1280) {
+        scene_scale = float(target_width) / float(base_width);
         return scene_scale;
     }
     if (shadow_depth) return scene_scale * shadow_mult;
