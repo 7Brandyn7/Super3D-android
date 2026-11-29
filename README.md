@@ -14,13 +14,9 @@ A static recompilation of **Super Mario 3D World + Bowser's Fury** (`010028600EB
 - **Other GPUs:** Other graphics cards (AMD, Intel, and other NVIDIA models) are currently **largely untested** — performance may vary depending on your PC.
 - **Game Coverage:** Later worlds and ***Bowser's Fury*** have not been fully tested yet.
 
-## Supported Platforms & Roadmap
+## Supported Platforms
 
 - **Currently Supported:** **Windows (x64)** and **Linux (x64)**, with **16:9**, **16:10**, **21:9**, and **32:9** aspect ratios.
-- **Planned for Future Releases:**
-  - **Online Multiplayer** via **Nextendo**
-  - Support for game version **1.2.2**
-  - **Toggleable Wii U movement speed & physics** (experimental)
 
 ## Built On
 
