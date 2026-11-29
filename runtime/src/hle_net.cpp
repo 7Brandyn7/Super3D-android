@@ -368,6 +368,12 @@ std::string redirect_target_host(const std::string& host, bool& is_nat) {
         ends_with(low, ".nintendowifi.net") || ends_with(low, ".nintendo.co.jp") ||
         low == "nintendo.net" || low == "nintendo.com";
     if (!is_nintendo) return {};
+    if (low.find("nncs2") != std::string::npos) {
+        is_nat = true;
+        if (const char* ov = std::getenv("NEXTENDO_NAT2_IP"); ov && *ov) return ov;
+        if (const char* ov = std::getenv("NEXTENDO_SERVER_IP"); ov && *ov) return ov;
+        return "nex.nextendo.network";
+    }
     if (low.find("nncs") != std::string::npos) {
         is_nat = true;
         if (const char* ov = std::getenv("NEXTENDO_NAT_IP"); ov && *ov) return ov;

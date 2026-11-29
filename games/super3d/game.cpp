@@ -908,6 +908,54 @@ void curl_4ebe44_122(CPU& c) {
     }
 }
 
+Fn g_fn_curl_malloc_511d80 = nullptr;
+Fn g_fn_curl_realloc_511da0 = nullptr;
+void curl_alloc_addbyter_4f403c_122(CPU& c) {
+    const uint8_t ch = uint8_t(c.x[0]);
+    const uint64_t data = c.x[1];
+    uint64_t buf = ld<uint64_t>(data);
+    uint64_t len = 0;
+    if (!buf) {
+        if (g_fn_curl_malloc_511d80) {
+            c.x[0] = 0x20;
+            g_fn_curl_malloc_511d80(c);
+            buf = c.x[0];
+        }
+        if (!buf) {
+            st<uint32_t>(data + 0x18, 1);
+            c.x[0] = uint64_t(-1);
+            return;
+        }
+        st<uint64_t>(data, buf);
+        st<uint64_t>(data + 8, 0);
+        st<uint64_t>(data + 0x10, 0x20);
+    } else {
+        len = ld<uint64_t>(data + 8);
+        const uint64_t alloc = ld<uint64_t>(data + 0x10);
+        if (len + 1 >= alloc) {
+            const uint64_t new_alloc = alloc * 2;
+            uint64_t new_buf = 0;
+            if (new_alloc > alloc && g_fn_curl_realloc_511da0) {
+                c.x[0] = buf;
+                c.x[1] = new_alloc;
+                g_fn_curl_realloc_511da0(c);
+                new_buf = c.x[0];
+            }
+            if (!new_buf) {
+                st<uint32_t>(data + 0x18, 1);
+                c.x[0] = uint64_t(-1);
+                return;
+            }
+            buf = new_buf;
+            st<uint64_t>(data, buf);
+            st<uint64_t>(data + 0x10, new_alloc);
+        }
+    }
+    st<uint8_t>(buf + len, ch);
+    st<uint64_t>(data + 8, len + 1);
+    c.x[0] = ch;
+}
+
 static void curl_ssl_io_122(CPU& c, Fn fn_io, uint32_t err_other) {
     const uint64_t conn = c.x[0];
     const int32_t sockidx = int32_t(c.x[1]);
@@ -1090,6 +1138,11 @@ void install_high_fps_hooks() {
             lm->table[0x4ef768 / 4] = &curl_4ef768_122;
         if (0x4ebe44 < main_info->text_size && !lm->table[0x4ebe44 / 4])
             lm->table[0x4ebe44 / 4] = &curl_4ebe44_122;
+        if (0x4f403c < main_info->text_size && !lm->table[0x4f403c / 4]) {
+            g_fn_curl_malloc_511d80 = lm->table[0x511d80 / 4];
+            g_fn_curl_realloc_511da0 = lm->table[0x511da0 / 4];
+            lm->table[0x4f403c / 4] = &curl_alloc_addbyter_4f403c_122;
+        }
         if (0x51272c < main_info->text_size && !lm->table[0x51272c / 4]) {
             g_fn_curl_ssl_write_9c3140 = lm->table[0x9c3140 / 4];
             g_fn_curl_res_fail_9c3000 = lm->table[0x9c3000 / 4];
