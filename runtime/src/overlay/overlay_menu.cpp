@@ -188,7 +188,7 @@ constexpr const char* kPhysical[kControlCount] = {
     "A / Cross", "B / Circle", "X / Square", "Y / Triangle", "LB / L1", "RB / R1", "LT / L2", "RT / R2",
     "Start / +", "Back / -", "L3 / LS", "R3 / RS", "D-pad Left", "D-pad Up", "D-pad Right", "D-pad Down",
 };
-constexpr int kTabs = 6;
+constexpr int kTabs = 7;
 
 namespace desc {
 constexpr const char* language = "Language of this menu.";
@@ -2021,7 +2021,7 @@ void network_tab(MenuContext& c) {
             *signing_in, *not_signed_in, *sign_out, *sign_in, *auth_desc, *signed_out_note, *browser_opened_note;
     };
     static constexpr NetworkLabels kNetworkLabels[13] = {
-        {"Enable online multiplayer via Nextendo Network (requires sign-in and Wonder 1.2.1 NPLN patch).",
+        {"Enable online multiplayer via Nextendo Network (requires sign-in).",
          "Nextendo Online enabled (Speedrun options disabled).",
          "Nextendo Online enabled (restart to apply).",
          "Nextendo Online disabled.",
@@ -2032,7 +2032,7 @@ void network_tab(MenuContext& c) {
          "Authenticate your Nextendo account via OAuth 2.0 PKCE in your browser.",
          "Signed out from Nextendo.",
          "Browser opened for Nextendo OAuth login."},
-        {"Abilita il multigiocatore online tramite Nextendo Network (richiede l'accesso e la patch NPLN di Wonder 1.2.1).",
+        {"Abilita il multigiocatore online tramite Nextendo Network (richiede l'accesso).",
          "Nextendo Online attivato (opzioni Speedrun disattivate).",
          "Nextendo Online attivato (riavvia per applicare).",
          "Nextendo Online disattivato.",
@@ -2043,7 +2043,7 @@ void network_tab(MenuContext& c) {
          "Autentica il tuo account Nextendo tramite OAuth 2.0 PKCE nel browser.",
          "Disconnesso da Nextendo.",
          "Browser aperto per il login OAuth di Nextendo."},
-        {"Aktiviert Online-Mehrspieler über Nextendo Network (Anmeldung und Wonder-1.2.1-NPLN-Patch erforderlich).",
+        {"Aktiviert Online-Mehrspieler über Nextendo Network (Anmeldung erforderlich).",
          "Nextendo Online aktiviert (Speedrun-Optionen deaktiviert).",
          "Nextendo Online aktiviert (Neustart erforderlich).",
          "Nextendo Online deaktiviert.",
@@ -2054,7 +2054,7 @@ void network_tab(MenuContext& c) {
          "Authentifiziere dein Nextendo-Konto per OAuth 2.0 PKCE im Browser.",
          "Von Nextendo abgemeldet.",
          "Browser für Nextendo-OAuth-Anmeldung geöffnet."},
-        {"Active le multijoueur en ligne via Nextendo Network (connexion et patch NPLN Wonder 1.2.1 requis).",
+        {"Active le multijoueur en ligne via Nextendo Network (connexion requise).",
          "Nextendo Online activé (options Speedrun désactivées).",
          "Nextendo Online activé (redémarrez pour appliquer).",
          "Nextendo Online désactivé.",
@@ -2065,7 +2065,7 @@ void network_tab(MenuContext& c) {
          "Authentifiez votre compte Nextendo via OAuth 2.0 PKCE dans votre navigateur.",
          "Déconnecté de Nextendo.",
          "Navigateur ouvert pour la connexion OAuth Nextendo."},
-        {"Activa el multijugador en línea mediante Nextendo Network (requiere iniciar sesión y parche NPLN Wonder 1.2.1).",
+        {"Activa el multijugador en línea mediante Nextendo Network (requiere iniciar sesión).",
          "Nextendo Online activado (opciones de Speedrun desactivadas).",
          "Nextendo Online activado (reinicia para aplicar).",
          "Nextendo Online desactivado.",
@@ -2076,7 +2076,7 @@ void network_tab(MenuContext& c) {
          "Autentica tu cuenta Nextendo mediante OAuth 2.0 PKCE en el navegador.",
          "Sesión cerrada en Nextendo.",
          "Navegador abierto para iniciar sesión con Nextendo OAuth."},
-        {"Nextendo Network를 통한 온라인 멀티플레이를 활성화합니다(로그인 및 Wonder 1.2.1 NPLN 패치 필요).",
+        {"Nextendo Network를 통한 온라인 멀티플레이를 활성화합니다(로그인 필요).",
          "Nextendo Online 활성화됨 (스피드런 옵션 비활성화).",
          "Nextendo Online 활성화됨 (적용하려면 재시작).",
          "Nextendo Online 비활성화됨.",
@@ -2087,7 +2087,7 @@ void network_tab(MenuContext& c) {
          "브라우저에서 OAuth 2.0 PKCE를 통해 Nextendo 계정을 인증합니다.",
          "Nextendo에서 로그아웃되었습니다.",
          "Nextendo OAuth 로그인을 위해 브라우저를 열었습니다."},
-        {"Nextendo Network経由のオンラインマルチプレイを有効にします（サインインとWonder 1.2.1 NPLNパッチが必要）。",
+        {"Nextendo Network経由のオンラインマルチプレイを有効にします（サインインが必要）。",
          "Nextendo Onlineを有効にしました（スピードラン設定は無効化）。",
          "Nextendo Onlineを有効にしました（再起動で適用）。",
          "Nextendo Onlineを無効にしました。",
@@ -2098,7 +2098,7 @@ void network_tab(MenuContext& c) {
          "ブラウザでOAuth 2.0 PKCEを使ってNextendoアカウントを認証します。",
          "Nextendoからサインアウトしました。",
          "Nextendo OAuthログイン用のブラウザを開きました。"},
-        {"تفعيل اللعب الجماعي عبر الإنترنت عبر Nextendo Network (يتطلب تسجيل الدخول وتصحيح NPLN Wonder 1.2.1).",
+        {"تفعيل اللعب الجماعي عبر الإنترنت عبر Nextendo Network (يتطلب تسجيل الدخول).",
          "تم تفعيل Nextendo Online (تم تعطيل خيارات Speedrun).",
          "تم تفعيل Nextendo Online (أعد التشغيل للتطبيق).",
          "تم تعطيل Nextendo Online.",
@@ -2109,7 +2109,7 @@ void network_tab(MenuContext& c) {
          "قم بمصادقة حساب Nextendo الخاص بك عبر OAuth 2.0 PKCE في المتصفح.",
          "تم تسجيل الخروج من Nextendo.",
          "تم فتح المتصفح لتسجيل دخول Nextendo OAuth."},
-        {"Включает сетевую игру через Nextendo Network (требуется вход и патч NPLN для Wonder 1.2.1).",
+        {"Включает сетевую игру через Nextendo Network (требуется вход).",
          "Nextendo Online включён (опции спидрана отключены).",
          "Nextendo Online включён (перезапустите для применения).",
          "Nextendo Online отключён.",
@@ -2120,7 +2120,7 @@ void network_tab(MenuContext& c) {
          "Авторизуйте аккаунт Nextendo через OAuth 2.0 PKCE в браузере.",
          "Вы вышли из Nextendo.",
          "Браузер открыт для входа через Nextendo OAuth."},
-        {"Nextendo Network üzerinden çevrimiçi çok oyunculuyu etkinleştirir (giriş ve Wonder 1.2.1 NPLN yaması gerekir).",
+        {"Nextendo Network üzerinden çevrimiçi çok oyunculuyu etkinleştirir (giriş gerekir).",
          "Nextendo Online etkinleştirildi (Speedrun seçenekleri devre dışı).",
          "Nextendo Online etkinleştirildi (uygulamak için yeniden başlatın).",
          "Nextendo Online devre dışı bırakıldı.",
@@ -2131,7 +2131,7 @@ void network_tab(MenuContext& c) {
          "Tarayıcınızda OAuth 2.0 PKCE ile Nextendo hesabınızı doğrulayın.",
          "Nextendo oturumu kapatıldı.",
          "Nextendo OAuth girişi için tarayıcı açıldı."},
-        {"Schakelt online multiplayer via Nextendo Network in (vereist inloggen en Wonder 1.2.1 NPLN-patch).",
+        {"Schakelt online multiplayer via Nextendo Network in (vereist inloggen).",
          "Nextendo Online ingeschakeld (Speedrun-opties uitgeschakeld).",
          "Nextendo Online ingeschakeld (herstart om toe te passen).",
          "Nextendo Online uitgeschakeld.",
@@ -2142,7 +2142,7 @@ void network_tab(MenuContext& c) {
          "Verifieer je Nextendo-account via OAuth 2.0 PKCE in je browser.",
          "Uitgelogd bij Nextendo.",
          "Browser geopend voor Nextendo OAuth-login."},
-        {"通过 Nextendo Network 启用在线多人游戏（需要登录及 Wonder 1.2.1 NPLN 补丁）。",
+        {"通过 Nextendo Network 启用在线多人游戏（需要登录）。",
          "已启用 Nextendo Online（已禁用速通选项）。",
          "已启用 Nextendo Online（重启后生效）。",
          "已禁用 Nextendo Online。",
@@ -2153,7 +2153,7 @@ void network_tab(MenuContext& c) {
          "在浏览器中通过 OAuth 2.0 PKCE 验证您的 Nextendo 账号。",
          "已退出 Nextendo。",
          "已打开浏览器进行 Nextendo OAuth 登录。"},
-        {"透過 Nextendo Network 啟用線上多人遊戲（需要登入及 Wonder 1.2.1 NPLN 修補檔）。",
+        {"透過 Nextendo Network 啟用線上多人遊戲（需要登入）。",
          "已啟用 Nextendo Online（已停用速通選項）。",
          "已啟用 Nextendo Online（重新啟動後套用）。",
          "已停用 Nextendo Online。",
@@ -2650,8 +2650,13 @@ void draw_menu(MenuContext& c) {
     if (close_button(k)) c.open = false;
     ImGui::Dummy(ImVec2(0, (light ? 22 : 4) * k));
 
+    static constexpr const char* kNetworkTabNames[13] = {
+        "Network", "Rete", "Netzwerk", "Réseau", "Red", "네트워크", "ネットワーク",
+        "الشبكة", "Сеть", "Ağ", "Netwerk", "网络", "網路",
+    };
+    const int lang_idx = std::clamp(s.language, 0, 12);
     const char* names[kTabs] = {l.video, l.audio, l.controls, l.overlay, l.system,
-                                kDebugLabels[std::clamp(s.language, 0, 12)].tab};
+                                kNetworkTabNames[lang_idx], kDebugLabels[lang_idx].tab};
     int current = -1;
     // Tabs follow the keyboard / controller focus: moving onto a tab with the arrows or the D-pad shows it (next
     // frame), with no Enter or A needed. The mouse still selects by clicking. Only a change of focus moves the tab: L / R
@@ -2702,6 +2707,7 @@ void draw_menu(MenuContext& c) {
                 case 2: controls(c, l); break;
                 case 3: overlay_tab(c); break;
                 case 4: system_tab(c, l); break;
+                case 5: network_tab(c); break;
                 default: debug_tab(c); break;
             }
             ImGui::EndChild();
