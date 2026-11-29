@@ -63,6 +63,8 @@ std::array<std::atomic<int>, overlay::kHotkeyCount> g_hotkey_bindings{{{SDL_SCAN
 // The open gamepad: sampled on the main thread, rumbled from the game's (both under g_gamepad_lock).
 std::mutex g_gamepad_lock;
 std::array<SDL_Gamepad*, 4> g_gamepads{};
+std::atomic<bool> g_mouse_left_down{false}, g_mouse_right_down{false}, g_mouse_has_pos{false};
+std::atomic<int> g_mouse_x{0}, g_mouse_y{0}, g_mouse_gyro_dx{0}, g_mouse_gyro_dy{0};
 std::array<std::atomic<uint64_t>, 4> g_pending_rumble{};
 std::atomic<int> g_rumble_strength{100};  // percent
 std::array<std::atomic<int>, 4> g_pad_left_deadzone{{{16}, {16}, {16}, {16}}};
@@ -279,8 +281,54 @@ void read_pad_player(unsigned player, PadState& p) {
     std::lock_guard lk(g_pad_lock);
     if (player < g_players.size() && !overlay::is_open() && !overlay::wants_keyboard()) p = g_players[player];
 }
-bool read_sixaxis(unsigned /*player*/, SixAxisState& /*out*/) { return false; }
-bool read_touch(TouchPoint& /*out*/) { return false; }
+bool read_sixaxis(unsigned player, SixAxisState& out) {
+    out = {};
+    if (player >= 4) return false;
+    int slot = -1;
+    {
+        std::lock_guard lk(g_pad_lock);
+        slot = g_player_slots[player];
+    }
+    constexpr float kInvTwoPi = 0.15915494309f, kInvG = 1.0f / 9.80665f;
+    if (slot >= 0 && slot < int(g_gamepads.size())) {
+        std::lock_guard lk(g_gamepad_lock);
+        if (SDL_Gamepad* pad = g_gamepads[size_t(slot)]) {
+            float v[3]{};
+            if (SDL_GamepadSensorEnabled(pad, SDL_SENSOR_GYRO) && SDL_GetGamepadSensorData(pad, SDL_SENSOR_GYRO, v, 3)) {
+                out.gyro[0] = v[0] * kInvTwoPi; out.gyro[1] = -v[2] * kInvTwoPi; out.gyro[2] = v[1] * kInvTwoPi;
+                out.connected = true;
+            }
+            if (SDL_GamepadSensorEnabled(pad, SDL_SENSOR_ACCEL) && SDL_GetGamepadSensorData(pad, SDL_SENSOR_ACCEL, v, 3)) {
+                out.accel[0] = -v[0] * kInvG; out.accel[1] = v[2] * kInvG; out.accel[2] = -v[1] * kInvG;
+                out.connected = true;
+            }
+        }
+    }
+    if (player == 0 && !overlay::wants_mouse()) {
+        const int dx = g_mouse_gyro_dx.exchange(0, std::memory_order_relaxed);
+        const int dy = g_mouse_gyro_dy.exchange(0, std::memory_order_relaxed);
+        if (dx != 0 || dy != 0) {
+            constexpr float kMouseGyroScale = 0.012f;
+            out.gyro[2] -= float(dx) * kMouseGyroScale;
+            out.gyro[0] -= float(dy) * kMouseGyroScale;
+            out.connected = true;
+        } else if (g_mouse_has_pos.load(std::memory_order_relaxed)) {
+            out.connected = true;
+        }
+    }
+    return out.connected;
+}
+bool read_touch(TouchPoint& out) {
+    out = {};
+    if (!g_mouse_left_down.load(std::memory_order_relaxed) || overlay::wants_mouse() || !g_window) return false;
+    int cw = 0, ch = 0;
+    SDL_GetWindowSize(g_window, &cw, &ch);
+    if (cw <= 0 || ch <= 0) return false;
+    out.down = true;
+    out.x = std::clamp(g_mouse_x.load(std::memory_order_relaxed) * 1280 / cw, 0, 1279);
+    out.y = std::clamp(g_mouse_y.load(std::memory_order_relaxed) * 720 / ch, 0, 719);
+    return true;
+}
 ButtonPromptConfig button_prompt_config() {
     std::array<int, 4> styles{};
     int active_slot = -1;
@@ -482,18 +530,28 @@ bool handle_event(const SDL_Event& e) {
             return true;
         }
         case SDL_EVENT_MOUSE_MOTION:
+            g_mouse_x.store(int(std::lround(e.motion.x)), std::memory_order_relaxed);
+            g_mouse_y.store(int(std::lround(e.motion.y)), std::memory_order_relaxed);
+            g_mouse_has_pos.store(true, std::memory_order_relaxed);
             if (overlay::wants_mouse() && g_window) {
                 float d = SDL_GetWindowPixelDensity(g_window);
                 overlay::mouse_move(e.motion.x * d, e.motion.y * d);
+            } else if (g_mouse_right_down.load(std::memory_order_relaxed)) {
+                g_mouse_gyro_dx.fetch_add(int(std::lround(e.motion.xrel)), std::memory_order_relaxed);
+                g_mouse_gyro_dy.fetch_add(int(std::lround(e.motion.yrel)), std::memory_order_relaxed);
             }
             return true;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        case SDL_EVENT_MOUSE_BUTTON_UP:
+        case SDL_EVENT_MOUSE_BUTTON_UP: {
+            const bool down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+            if (e.button.button == SDL_BUTTON_LEFT) g_mouse_left_down.store(down && !overlay::wants_mouse(), std::memory_order_relaxed);
+            if (e.button.button == SDL_BUTTON_RIGHT) g_mouse_right_down.store(down && !overlay::wants_mouse(), std::memory_order_relaxed);
             if (overlay::wants_mouse()) {
                 int b = e.button.button == SDL_BUTTON_LEFT ? 0 : e.button.button == SDL_BUTTON_RIGHT ? 1 : 2;
-                overlay::mouse_button(b, e.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
+                overlay::mouse_button(b, down);
             }
             return true;
+        }
         case SDL_EVENT_MOUSE_WHEEL:
             if (overlay::wants_mouse()) overlay::mouse_wheel(e.wheel.y);
             return true;
@@ -525,7 +583,14 @@ void sample_input() {
             bool known = false;
             for (auto* open : g_gamepads) if (open && SDL_GetGamepadID(open) == ids[i]) known = true;
             if (known) continue;
-            for (auto& open : g_gamepads) if (!open) { open = SDL_OpenGamepad(ids[i]); break; }
+            for (auto& open : g_gamepads) if (!open) {
+                if (SDL_Gamepad* opened = SDL_OpenGamepad(ids[i])) {
+                    if (SDL_GamepadHasSensor(opened, SDL_SENSOR_GYRO)) SDL_SetGamepadSensorEnabled(opened, SDL_SENSOR_GYRO, true);
+                    if (SDL_GamepadHasSensor(opened, SDL_SENSOR_ACCEL)) SDL_SetGamepadSensorEnabled(opened, SDL_SENSOR_ACCEL, true);
+                    open = opened;
+                }
+                break;
+            }
         }
         SDL_free(ids);
     }
