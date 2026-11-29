@@ -47,7 +47,9 @@ jobs:
 
       - name: Build AppImage and tarball
         run: |
-          TRANSLATOR="$PWD/build/translator" PYTHON=python3 bash tools/linux/package.sh
+          sudo ln -sfn "$PWD" /src
+          cd /src
+          TRANSLATOR="/src/build/translator" PYTHON=python3 bash tools/linux/package.sh
 
       - name: Upload Linux AppImage artifact
         uses: actions/upload-artifact@v4
