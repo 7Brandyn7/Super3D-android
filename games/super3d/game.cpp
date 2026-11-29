@@ -833,6 +833,22 @@ void patch_camera_constants() {
         patched_lerp ? 1 : 0, l0, l1, patched_speed ? 1 : 0, s2);
 }
 
+void vsnprintf_putc_122(CPU& c) {
+    const uint64_t buf = c.x[1];
+    const uint64_t pos = ld<uint64_t>(buf + 8);
+    const uint64_t end = ld<uint64_t>(buf + 16);
+    if (pos >= end) {
+        c.x[0] = 0xffffffffull;
+        return;
+    }
+    const uint64_t ptr = ld<uint64_t>(buf);
+    const uint8_t ch = uint8_t(c.x[0] & 0xffu);
+    st<uint8_t>(ptr, ch);
+    st<uint64_t>(buf, ptr + 1);
+    st<uint64_t>(buf + 8, pos + 1);
+    c.x[0] = ch;
+}
+
 void hook_player_actor_movement(CPU& c) {
     const uint64_t pi = c.x[0] ? ld<uint64_t>(c.x[0] + 0x1d8) : 0;
     if (pi) st<uint8_t>(pi + 0xa0, overlay::analog_360() ? 1u : 0u);
@@ -854,6 +870,9 @@ void install_high_fps_hooks() {
     g_fn_proj_set = lm->table[g_off->proj_set / 4];
     g_fn_proj_update = lm->table[g_off->proj_update / 4];
 
+    if (g_off == &kOffsets122 && 0x4f3ec0 < main_info->text_size && !lm->table[0x4f3ec0 / 4]) {
+        lm->table[0x4f3ec0 / 4] = &vsnprintf_putc_122;
+    }
     const bool ok1 = install_hook(lm, g_off->proc_frame, &hook_proc_frame, g_orig_proc_frame);
     const bool ok2 = install_hook(lm, g_off->controller_mgr_calc, &hook_controller_calc, g_orig_controller_calc);
     const bool ok3 = install_hook(lm, g_off->game_system_movement, &hook_game_system_movement, g_orig_game_system_movement);
