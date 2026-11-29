@@ -334,6 +334,13 @@ void prepare_shader_catalog() {
     if (marker_exists(marker)) return;
 
     const uint64_t total = programs.size();
+    const bool prep_trace = std::getenv("NX_PREP_TRACE") != nullptr;
+    const bool amd_win =
+#ifdef _WIN32
+        props.vendorID == 0x1002u;
+#else
+        false;
+#endif
     prep_progress(0, total, true, 0);
     log("nvn/vk: preparing %llu shader programs before the first frame", (unsigned long long)total);
     pipeline_cache();
@@ -404,12 +411,17 @@ void prepare_shader_catalog() {
             layouts.emplace(layout_stages, layout);
         } else layout = found->second;
 
+        const bool trace_this = prep_trace || (amd_win && attempted * 100 >= total * 88);
+        const uint64_t prog_idx = attempted;
         if (cs) {
             const uint32_t index = *std::find_if(program.stages.begin(), program.stages.end(), [&](uint32_t i) {
                 return i < stages.size() && stages[i].stage == ShaderStage::Compute;
             });
             const VkShaderModule module = get_module(index, 0);
-            batch.push_back([cs, layout, module, &compiled, &failed] {
+            batch.push_back([cs, layout, module, trace_this, prog_idx, total, &compiled, &failed] {
+                if (trace_this)
+                    log("nvn/vk: precompile [%llu/%llu] cs=%s", (unsigned long long)prog_idx,
+                        (unsigned long long)total, cs->hash.c_str());
                 (warm_compute(cs, *layout, module) ? compiled : failed)++;
             });
         } else if (vs && (!fs || fs->stage == ShaderStage::Fragment)) {
@@ -421,7 +433,12 @@ void prepare_shader_catalog() {
             }
             if (gpl) {  // the stages' libraries: every pipeline of the program in play is then a fast link
                 if (auto job = gpl_program_job(vs, fs, *layout))
-                    batch.push_back([job = std::move(job), &compiled] { job(), compiled++; });
+                    batch.push_back([job = std::move(job), vs, fs, trace_this, prog_idx, total, &compiled] {
+                        if (trace_this)
+                            log("nvn/vk: precompile [%llu/%llu] gpl vs=%s fs=%s", (unsigned long long)prog_idx,
+                                (unsigned long long)total, vs->hash.c_str(), fs ? fs->hash.c_str() : "-");
+                        job(), compiled++;
+                    });
                 else
                     failed++;
                 if (batch.size() >= 64) flush();
@@ -433,7 +450,10 @@ void prepare_shader_catalog() {
             }
             const uint32_t unwritten = unwritten_inputs(vs, fs);
             const VkShaderModule vm = get_module(vi, 0), fm = fs ? get_module(fi, unwritten) : VK_NULL_HANDLE;
-            batch.push_back([vs, fs, layout, vm, fm, &compiled, &failed] {
+            batch.push_back([vs, fs, layout, vm, fm, trace_this, prog_idx, total, &compiled, &failed] {
+                if (trace_this)
+                    log("nvn/vk: precompile [%llu/%llu] vs=%s fs=%s", (unsigned long long)prog_idx,
+                        (unsigned long long)total, vs->hash.c_str(), fs->hash.c_str());
                 (warm_graphics(vs, fs, *layout, vm, fm) ? compiled : failed)++;
             });
         } else {
