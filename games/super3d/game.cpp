@@ -859,6 +859,27 @@ Fn g_fn_curl_free_4ed054 = nullptr;
 Fn g_fn_curl_done_511d90 = nullptr;
 Fn g_fn_curl_calloc_511dc0 = nullptr;
 Fn g_fn_curl_51fbb8 = nullptr;
+Fn g_fn_curl_4f49e4 = nullptr;
+Fn g_fn_curl_ssl_write_9c3140 = nullptr;
+Fn g_fn_curl_ssl_read_9c3150 = nullptr;
+Fn g_fn_curl_res_fail_9c3000 = nullptr;
+Fn g_fn_curl_res_eq_5126c0 = nullptr;
+Fn g_orig_curl_perform_4e8b40 = nullptr;
+
+void curl_4f70f4_122(CPU& c) {
+    const uint64_t x8 = uint64_t(int64_t(ld<int32_t>(c.x[0])));
+    c.x[0] = c.x[2] ? (x8 % c.x[2]) : 0;
+}
+void curl_4f7104_122(CPU& c) { c.x[0] = (ld<uint32_t>(c.x[0]) == ld<uint32_t>(c.x[2])) ? 1u : 0u; }
+void curl_4f711c_122(CPU& c) {
+    st<uint64_t>(c.x[0] + 0x10, 0);
+    if (g_fn_curl_4f49e4) g_fn_curl_4f49e4(c);
+}
+
+void hook_curl_perform_4e8b40(CPU& c) {
+    if (g_orig_curl_perform_4e8b40) g_orig_curl_perform_4e8b40(c);
+    if (std::getenv("NX_TRACE_NET")) log("sm3dw: curl_easy_perform -> %llu", (unsigned long long)uint32_t(c.x[0]));
+}
 
 void curl_thunk_51fe08_122(CPU& c) {
     c.x[0] = c.x[1];
@@ -867,6 +888,79 @@ void curl_thunk_51fe08_122(CPU& c) {
 
 void curl_clear_660_122(CPU& c) { st<uint64_t>(c.x[1] + 0x660, 0); }
 void curl_ret_zero_122(CPU& c) { c.x[0] = 0; }
+void curl_4ef768_122(CPU& c) {
+    const int64_t x8 = ld<int64_t>(c.x[1] + 8);
+    if (!x8) {
+        c.x[0] = 0;
+        return;
+    }
+    const int64_t x9 = ld<int64_t>(c.x[0]);
+    const int64_t x10 = ld<int64_t>(c.x[0] + 8);
+    c.x[0] = ((x10 - x8) >= x9) ? 1u : 0u;
+}
+
+void curl_4ebe44_122(CPU& c) {
+    if (ld<uint64_t>(c.x[1]) == c.x[0]) {
+        st<uint8_t>(c.x[1] + 8, 1);
+        c.x[0] = 1;
+    } else {
+        c.x[0] = 0;
+    }
+}
+
+static void curl_ssl_io_122(CPU& c, Fn fn_io, uint32_t err_other) {
+    const uint64_t conn = c.x[0];
+    const int32_t sockidx = int32_t(c.x[1]);
+    const uint64_t buf = c.x[2];
+    const uint64_t err_out = c.x[4];
+    if (!conn || !err_out || !buf || !fn_io) {
+        c.x[0] = uint64_t(-1);
+        return;
+    }
+    const uint64_t ssl_conn = ld<uint64_t>(conn + int64_t(sockidx) * 0x18 + 0x298);
+    if (!ssl_conn) {
+        c.x[0] = uint64_t(-1);
+        return;
+    }
+    const uint64_t orig_sp = c.x[31];
+    c.x[31] -= 0x10;
+    const uint64_t out_bytes_addr = c.x[31];
+    st<uint32_t>(out_bytes_addr, 0);
+
+    c.x[0] = ssl_conn;
+    c.x[1] = buf;
+    c.x[2] = out_bytes_addr;
+    // c.x[3] already holds len
+    fn_io(c);
+    const uint32_t res = uint32_t(c.x[0]);
+
+    bool failed = false;
+    if (g_fn_curl_res_fail_9c3000) {
+        c.x[0] = res;
+        g_fn_curl_res_fail_9c3000(c);
+        failed = (c.x[0] & 1) != 0;
+    }
+    if (failed) {
+        bool is_wb = false;
+        if (g_fn_curl_res_eq_5126c0) {
+            c.x[0] = res;
+            c.x[1] = 0x1987b;
+            g_fn_curl_res_eq_5126c0(c);
+            is_wb = (c.x[0] & 1) != 0;
+        }
+        st<uint32_t>(err_out, is_wb ? 0x51u : err_other);
+        c.x[31] = orig_sp;
+        c.x[0] = uint64_t(-1);
+        return;
+    }
+    const int64_t n = int64_t(ld<int32_t>(out_bytes_addr));
+    c.x[31] = orig_sp;
+    c.x[0] = uint64_t(n);
+}
+
+void curl_ssl_send_51272c_122(CPU& c) { curl_ssl_io_122(c, g_fn_curl_ssl_write_9c3140, 0x38u); }
+void curl_ssl_recv_5127cc_122(CPU& c) { curl_ssl_io_122(c, g_fn_curl_ssl_read_9c3150, 0x17u); }
+
 void curl_hash_dtor_4ee4d4_122(CPU& c) {
     const uint64_t hash = c.x[0];
     const uint64_t elem = c.x[1];
@@ -908,6 +1002,12 @@ void curl_getaddrinfo_thread_122(CPU& c) {
     c.x[3] = 3;
     if (g_fn_curl_getaddr_4eea1c) g_fn_curl_getaddr_4eea1c(c);
     const uint64_t res = c.x[0];
+    if (std::getenv("NX_TRACE_NET")) {
+        const uint64_t host_p = ld<uint64_t>(tsd + 0x10);
+        log("sm3dw: 0x4ed0a4 getaddr(%s, port=%u) -> res=%#llx",
+            host_p ? reinterpret_cast<const char*>(host_p) : "(null)", ld<uint32_t>(tsd + 0x18),
+            (unsigned long long)res);
+    }
     st<uint64_t>(tsd + 0x20, res);
     if (!res && g_fn_curl_errno_9c2de0) {
         g_fn_curl_errno_9c2de0(c);
@@ -986,6 +1086,32 @@ void install_high_fps_hooks() {
             lm->table[0x4ec148 / 4] = lm->table[0x4ec3f8 / 4];
         if (0x4f4364 < main_info->text_size && !lm->table[0x4f4364 / 4])
             lm->table[0x4f4364 / 4] = &noop_ret_122;
+        if (0x4ef768 < main_info->text_size && !lm->table[0x4ef768 / 4])
+            lm->table[0x4ef768 / 4] = &curl_4ef768_122;
+        if (0x4ebe44 < main_info->text_size && !lm->table[0x4ebe44 / 4])
+            lm->table[0x4ebe44 / 4] = &curl_4ebe44_122;
+        if (0x51272c < main_info->text_size && !lm->table[0x51272c / 4]) {
+            g_fn_curl_ssl_write_9c3140 = lm->table[0x9c3140 / 4];
+            g_fn_curl_res_fail_9c3000 = lm->table[0x9c3000 / 4];
+            g_fn_curl_res_eq_5126c0 = lm->table[0x5126c0 / 4];
+            lm->table[0x51272c / 4] = &curl_ssl_send_51272c_122;
+        }
+        if (0x5127cc < main_info->text_size && !lm->table[0x5127cc / 4]) {
+            g_fn_curl_ssl_read_9c3150 = lm->table[0x9c3150 / 4];
+            g_fn_curl_res_fail_9c3000 = lm->table[0x9c3000 / 4];
+            g_fn_curl_res_eq_5126c0 = lm->table[0x5126c0 / 4];
+            lm->table[0x5127cc / 4] = &curl_ssl_recv_5127cc_122;
+        }
+        if (0x4f70f4 < main_info->text_size && !lm->table[0x4f70f4 / 4])
+            lm->table[0x4f70f4 / 4] = &curl_4f70f4_122;
+        if (0x4f7104 < main_info->text_size && !lm->table[0x4f7104 / 4])
+            lm->table[0x4f7104 / 4] = &curl_4f7104_122;
+        if (0x4f7118 < main_info->text_size && !lm->table[0x4f7118 / 4])
+            lm->table[0x4f7118 / 4] = lm->table[0x511d90 / 4];
+        if (0x4f711c < main_info->text_size && !lm->table[0x4f711c / 4]) {
+            g_fn_curl_4f49e4 = lm->table[0x4f49e4 / 4];
+            lm->table[0x4f711c / 4] = &curl_4f711c_122;
+        }
         if (0x4ed0a4 < main_info->text_size && !lm->table[0x4ed0a4 / 4]) {
             g_fn_curl_getaddr_4eea1c = lm->table[0x4eea1c / 4];
             g_fn_curl_errno_9c2de0 = lm->table[0x9c2de0 / 4];
@@ -995,6 +1121,7 @@ void install_high_fps_hooks() {
             g_fn_curl_done_511d90 = lm->table[0x511d90 / 4];
             lm->table[0x4ed0a4 / 4] = &curl_getaddrinfo_thread_122;
         }
+        install_hook(lm, 0x4e8b40, &hook_curl_perform_4e8b40, g_orig_curl_perform_4e8b40);
     }
     const bool ok1 = install_hook(lm, g_off->proc_frame, &hook_proc_frame, g_orig_proc_frame);
     const bool ok2 = install_hook(lm, g_off->controller_mgr_calc, &hook_controller_calc, g_orig_controller_calc);

@@ -97,6 +97,7 @@ struct FdEntry {
     HostSocket sock = kBadHostSocket;
     HostSocket event_peer = kBadHostSocket;  // loopback sender for emulated eventfd on Windows/macOS
     uint64_t event_counter = 0;
+    uint32_t fcntl_flags = 0;
 };
 
 struct AddrBlock {
@@ -926,9 +927,10 @@ void sock_fcntl(CPU& c) {
     static int fcntl_logs = 0;
     if (fcntl_logs < 15) {
         ++fcntl_logs;
-        log("socket: Fcntl(fd=%d, cmd=%d, arg=%#x)", fd, cmd, arg);
+        log("socket: Fcntl(fd=%d, cmd=%d, arg=%#x) lr=%s", fd, cmd, arg, describe(c.x[30]).c_str());
     }
     net::HostSocket s = net::kBadHostSocket;
+    uint32_t cur_flags = 0;
     {
         std::lock_guard lk(net::g_net_mu);
         auto it = net::g_fds.find(fd);
@@ -938,9 +940,11 @@ void sock_fcntl(CPU& c) {
             return;
         }
         s = it->second.sock;
+        cur_flags = it->second.fcntl_flags;
+        if (cmd == 4) it->second.fcntl_flags = uint32_t(arg);
     }
     if (cmd == 3) {  // F_GETFL
-        c.x[0] = 0;
+        c.x[0] = cur_flags;
         return;
     }
     if (cmd == 4) {  // F_SETFL
@@ -956,7 +960,7 @@ void sock_close(CPU& c) {
     static int close_logs = 0;
     if (close_logs < 64) {
         ++close_logs;
-        log("socket: Close(fd=%d)", fd);
+        log("socket: Close(fd=%d) lr=%s", fd, describe(c.x[30]).c_str());
     }
     std::lock_guard lk(net::g_net_mu);
     auto it = net::g_fds.find(fd);
@@ -1136,6 +1140,7 @@ void sock_setsockopt(CPU& c) {
     const int opt = int(int32_t(c.x[2]));
     const uint64_t val_ptr = c.x[3];
     const uint32_t val_len = uint32_t(c.x[4]);
+    if (std::getenv("NX_TRACE_NET")) log("socket: SetSockOpt(fd=%d, lvl=%#x, opt=%#x, len=%u)", fd, level, opt, val_len);
     net::HostSocket s = net::kBadHostSocket;
     {
         std::lock_guard lk(net::g_net_mu);
@@ -1197,6 +1202,11 @@ void sock_poll(CPU& c) {
     const uint64_t fds_ptr = c.x[0];
     const size_t nfds = size_t(c.x[1]);
     const int timeout_ms = int(int32_t(c.x[2]));
+    static int trace_poll_cnt = 0;
+    if (std::getenv("NX_TRACE_NET") && trace_poll_cnt < 40) {
+        ++trace_poll_cnt;
+        log("socket: Poll_trace nfds=%zu timeout=%d", nfds, timeout_ms);
+    }
     std::vector<pollfd> host_fds(nfds);
     {
         std::lock_guard lk(net::g_net_mu);
@@ -1528,6 +1538,58 @@ void sock_getaddrinfo_impl(CPU& c, bool cpp_layout) {
 void sock_getaddrinfo_cpp(CPU& c) { sock_getaddrinfo_impl(c, true); }
 void sock_getaddrinfo_c(CPU& c) { sock_getaddrinfo_impl(c, false); }
 
+void sock_gethostbyname_with_options(CPU& c) {
+    if (!net::online_enabled()) {
+        c.x[0] = 0;
+        return;
+    }
+    const char* name = reinterpret_cast<const char*>(c.x[0]);
+    if (!name || !*name) {
+        c.x[0] = 0;
+        return;
+    }
+    std::string target = name;
+    bool is_nat = false;
+    const std::string redir = net::redirect_target_host(target, is_nat);
+    const std::string query_host = redir.empty() ? target : redir;
+    uint32_t ipv4_be = 0;
+    if (!net::resolve_host_ipv4(query_host, ipv4_be)) {
+        log("socket: GetHostByNameWithOptions(%s) -> FAIL resolve(%s)", name, query_host.c_str());
+        c.x[0] = 0;
+        return;
+    }
+    log("socket: GetHostByNameWithOptions(%s) -> %s (%#x)", name, query_host.c_str(), ipv4_be);
+    if (!redir.empty()) {
+        std::lock_guard lk(net::g_net_mu);
+        net::g_sni_map[ipv4_be] = name;
+    }
+    // Layout of Horizon struct hostent (64-bit):
+    // +0x00 h_name, +0x08 h_aliases, +0x10 h_addrtype (4), +0x14 h_length (4), +0x18 h_addr_list
+    const size_t name_len = std::min<size_t>(std::strlen(name) + 1, 256);
+    const uint64_t mem = net::alloc_addr_mem(64 + 32 + name_len);
+    if (!mem) {
+        c.x[0] = 0;
+        return;
+    }
+    std::memset(reinterpret_cast<void*>(mem), 0, 64 + 32 + name_len);
+    const uint64_t he = mem;
+    const uint64_t addr_list = mem + 32;  // 2 ptrs (16 bytes)
+    const uint64_t aliases = mem + 48;    // 1 null ptr (8 bytes)
+    const uint64_t ip_slot = mem + 56;    // uint32_t ipv4_be
+    const uint64_t name_buf = mem + 64;
+    std::memcpy(reinterpret_cast<void*>(name_buf), name, name_len - 1);
+    st<uint32_t>(ip_slot, ipv4_be);
+    st<uint64_t>(addr_list + 0, ip_slot);
+    st<uint64_t>(addr_list + 8, 0);
+    st<uint64_t>(aliases, 0);
+    st<uint64_t>(he + 0x00, name_buf);
+    st<uint64_t>(he + 0x08, aliases);
+    st<int32_t>(he + 0x10, net::kNxAfInet);
+    st<int32_t>(he + 0x14, 4);
+    st<uint64_t>(he + 0x18, addr_list);
+    c.x[0] = he;
+}
+
 void sock_freeaddrinfo(CPU& c) {
     if (c.x[0]) {
         std::lock_guard lk(net::g_net_mu);
@@ -1696,6 +1758,8 @@ NX_HLE("nnsocketSetLastErrno", sock_set_last_errno);
 NX_HLE("nnsocketGAIStrError", sock_gai_strerror);
 NX_HLE("nnsocketGetAddrInfo", sock_getaddrinfo_c);
 NX_HLE("nnsocketFreeAddrInfo", sock_freeaddrinfo);
+NX_HLE("nnsocketGetHostByNameWithOptions", sock_gethostbyname_with_options);
+NX_HLE("nnsocketGetHostByName", sock_gethostbyname_with_options);
 NX_HLE("nnsocketGetPeerName", sock_getpeername);
 NX_HLE("nnsocketGetSockName", sock_getsockname);
 NX_HLE("nnsocketInetHtonl", htonl_);

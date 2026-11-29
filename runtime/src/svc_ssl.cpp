@@ -33,23 +33,23 @@ namespace nx {
 namespace {
 
 constexpr uint32_t kSslModule = 123u;
-constexpr uint32_t kSslWouldBlock = (kSslModule << 9) | 204u;
-constexpr uint32_t kSslIoError = (kSslModule << 9) | 205u;
-constexpr uint32_t kSslInvalidState = (kSslModule << 9) | 103u;
+constexpr uint32_t kSslWouldBlock = (204u << 9) | kSslModule;
+constexpr uint32_t kSslIoError = (205u << 9) | kSslModule;
+constexpr uint32_t kSslInvalidState = (103u << 9) | kSslModule;
 
 #if defined(_WIN32)
 // Build SECBUFFER_APPLICATION_PROTOCOLS buffer for Schannel ALPN negotiation.
 std::vector<uint8_t> build_alpn_buffer(const std::string& proto) {
-    // SEC_APPLICATION_PROTOCOL_LIST: ProtocolListId (u32), ProtocolListSize (u16), byte[len+1]
-    const uint16_t list_bytes = uint16_t(1 + proto.size());
-    std::vector<uint8_t> buf(sizeof(uint32_t) + sizeof(uint16_t) + list_bytes, 0);
-    // ExtensionType = SecApplicationProtocolNegotiationExt_ALPN (2)
-    uint32_t ext_id = SecApplicationProtocolNegotiationExt_ALPN;
-    uint16_t list_size = list_bytes;
-    std::memcpy(buf.data(), &ext_id, 4);
-    std::memcpy(buf.data() + 4, &list_size, 2);
-    buf[6] = uint8_t(proto.size());
-    std::memcpy(buf.data() + 7, proto.data(), proto.size());
+    const size_t list_hdr = offsetof(SEC_APPLICATION_PROTOCOL_LIST, ProtocolList);
+    const size_t list_total = list_hdr + 1 + proto.size();
+    const size_t total = offsetof(SEC_APPLICATION_PROTOCOLS, ProtocolLists) + list_total;
+    std::vector<uint8_t> buf(total, 0);
+    auto* protos = reinterpret_cast<SEC_APPLICATION_PROTOCOLS*>(buf.data());
+    protos->ProtocolListsSize = DWORD(list_total);
+    protos->ProtocolLists[0].ProtoNegoExt = SecApplicationProtocolNegotiationExt_ALPN;
+    protos->ProtocolLists[0].ProtocolListSize = uint16_t(1 + proto.size());
+    protos->ProtocolLists[0].ProtocolList[0] = uint8_t(proto.size());
+    std::memcpy(protos->ProtocolLists[0].ProtocolList + 1, proto.data(), proto.size());
     return buf;
 }
 #else
@@ -123,7 +123,7 @@ struct SslConnectionState {
     uint32_t io_mode = 2;  // 1 = NonBlocking, 2 = Blocking
     uint32_t session_cache_mode = 0;
     uint32_t renegotiation_mode = 0;
-    std::string alpn_proto = "h2";
+    std::string alpn_proto;
     std::string negotiated_alpn;
     bool handshake_done = false;
 
@@ -179,7 +179,7 @@ struct SslConnectionState {
         if (!has_cred) {
             SCHANNEL_CRED sc{};
             sc.dwVersion = SCHANNEL_CRED_VERSION;
-            sc.grbitEnabledProtocols = SP_PROT_TLS1_2_CLIENT | SP_PROT_TLS1_3_CLIENT;
+            sc.grbitEnabledProtocols = SP_PROT_TLS1_2_CLIENT;
             sc.dwFlags = SCH_CRED_NO_DEFAULT_CREDS | SCH_CRED_MANUAL_CRED_VALIDATION | SCH_USE_STRONG_CRYPTO;
             TimeStamp ts{};
             if (AcquireCredentialsHandleW(nullptr, const_cast<SEC_WCHAR*>(UNISP_NAME_W), SECPKG_CRED_OUTBOUND,
@@ -197,12 +197,19 @@ struct SslConnectionState {
 
         for (;;) {
             if (!has_ctx) {
-                std::vector<uint8_t> alpn_buf = build_alpn_buffer(target_alpn(sni));
+                const std::string alpn = target_alpn(sni);
+                std::vector<uint8_t> alpn_buf;
                 SecBuffer in_buf{};
-                in_buf.BufferType = SECBUFFER_APPLICATION_PROTOCOLS;
-                in_buf.cbBuffer = DWORD(alpn_buf.size());
-                in_buf.pvBuffer = alpn_buf.data();
                 SecBufferDesc in_desc{SECBUFFER_VERSION, 1, &in_buf};
+                SecBufferDesc* p_in_desc = nullptr;
+                if (!alpn_proto.empty() || sni.find("npln") != std::string::npos ||
+                    sni.find("gs.nintendo.net") != std::string::npos) {
+                    alpn_buf = build_alpn_buffer(alpn);
+                    in_buf.BufferType = SECBUFFER_APPLICATION_PROTOCOLS;
+                    in_buf.cbBuffer = DWORD(alpn_buf.size());
+                    in_buf.pvBuffer = alpn_buf.data();
+                    p_in_desc = &in_desc;
+                }
 
                 SecBuffer out_buf{0, SECBUFFER_TOKEN, nullptr};
                 SecBufferDesc out_desc{SECBUFFER_VERSION, 1, &out_buf};
@@ -210,8 +217,12 @@ struct SslConnectionState {
                 TimeStamp ts{};
                 SECURITY_STATUS st = InitializeSecurityContextW(
                     &cred, nullptr, wsni.empty() ? nullptr : const_cast<SEC_WCHAR*>(wsni.c_str()),
-                    flags, 0, SECURITY_NATIVE_DREP, &in_desc, 0, &ctx, &out_desc, &out_flags, &ts);
+                    flags, 0, SECURITY_NATIVE_DREP, p_in_desc, 0, &ctx, &out_desc, &out_flags, &ts);
                 has_ctx = (st == SEC_E_OK || st == SEC_I_CONTINUE_NEEDED);
+                if (std::getenv("NX_TRACE_NET")) {
+                    log("ssl: ISC step1 st=%#lx out=%lu alpn=%s p_in=%d", (unsigned long)st,
+                        (unsigned long)out_buf.cbBuffer, alpn_proto.c_str(), p_in_desc ? 1 : 0);
+                }
                 if (out_buf.cbBuffer && out_buf.pvBuffer) {
                     const char* p = static_cast<const char*>(out_buf.pvBuffer);
                     int rem = int(out_buf.cbBuffer);
@@ -230,18 +241,38 @@ struct SslConnectionState {
                     handshake_done = true;
                     break;
                 }
-                if (st != SEC_I_CONTINUE_NEEDED) return kSslIoError;
+                if (st != SEC_I_CONTINUE_NEEDED) {
+                    log("ssl: ISC step1 failed st=%#lx sni=%s", (unsigned long)st, sni.c_str());
+                    return kSslIoError;
+                }
             }
 
             if (enc_in.empty()) {
                 uint8_t tmp[16384];
                 int n = ::recv(s, reinterpret_cast<char*>(tmp), sizeof(tmp), 0);
                 if (n < 0) {
-                    if (WSAGetLastError() == WSAEWOULDBLOCK) return kSslWouldBlock;
+                    const int werr = WSAGetLastError();
+                    if (werr == WSAEWOULDBLOCK) {
+                        log("ssl: recv1 wouldblock");
+                        return kSslWouldBlock;
+                    }
+                    log("ssl: recv1 err=%d", werr);
                     return kSslIoError;
                 }
-                if (n == 0) return kSslIoError;
+                if (n == 0) {
+                    log("ssl: recv1 EOF sni=%s", sni.c_str());
+                    return kSslIoError;
+                }
                 enc_in.insert(enc_in.end(), tmp, tmp + n);
+            }
+
+            if (std::getenv("NX_TRACE_NET")) {
+                char hex[64] = {};
+                size_t show = std::min<size_t>(enc_in.size(), 16);
+                for (size_t i = 0; i < show; ++i) {
+                    std::snprintf(hex + i * 3, sizeof(hex) - i * 3, "%02x ", enc_in[i]);
+                }
+                log("ssl: ISC step2 enc_in=%zu bytes: %s", enc_in.size(), hex);
             }
 
             SecBuffer in_bufs[2] = {
@@ -296,7 +327,10 @@ struct SslConnectionState {
                 handshake_done = true;
                 break;
             }
-            if (st != SEC_I_CONTINUE_NEEDED) return kSslIoError;
+            if (st != SEC_I_CONTINUE_NEEDED) {
+                log("ssl: ISC step2 failed st=%#lx sni=%s", (unsigned long)st, sni.c_str());
+                return kSslIoError;
+            }
         }
 
         QueryContextAttributesW(&ctx, SECPKG_ATTR_STREAM_SIZES, &sizes);
@@ -325,6 +359,13 @@ struct SslConnectionState {
         }
         while (dec_in.empty()) {
             if (enc_in.empty()) {
+                if (io_mode == 2) {
+                    WSAPOLLFD pfd{s, POLLRDNORM, 0};
+                    if (WSAPoll(&pfd, 1, 0) == 0) {
+                        out_res = kSslWouldBlock;
+                        return -1;
+                    }
+                }
                 uint8_t tmp[16384];
                 int n = ::recv(s, reinterpret_cast<char*>(tmp), sizeof(tmp), 0);
                 if (n < 0) {
@@ -600,6 +641,7 @@ std::shared_ptr<Service> make_ssl_connection() {
     s->cmds[0] = [conn](IpcCtx& c) {  // SetSocketDescriptor(s32 fd) -> s32 old_fd
         const int32_t prev = conn->fd;
         conn->fd = c.arg<int32_t>(0);
+        if (std::getenv("NX_TRACE_NET")) log("ssl: SetSocketDescriptor(fd=%d) -> old=%d", conn->fd, prev);
         c.push<int32_t>(prev);
         return 0u;
     };
@@ -609,9 +651,14 @@ std::shared_ptr<Service> make_ssl_connection() {
             const char* p = reinterpret_cast<const char*>(b.addr);
             conn->host.assign(p, strnlen(p, b.size));
         }
+        if (std::getenv("NX_TRACE_NET")) log("ssl: SetHostName(%s)", conn->host.c_str());
         return 0u;
     };
-    s->cmds[2] = [conn](IpcCtx& c) { conn->verify_opt = c.arg<uint32_t>(0); return 0u; };
+    s->cmds[2] = [conn](IpcCtx& c) {
+        conn->verify_opt = c.arg<uint32_t>(0);
+        if (std::getenv("NX_TRACE_NET")) log("ssl: SetVerifyOption(%#x)", conn->verify_opt);
+        return 0u;
+    };
     s->cmds[3] = [conn](IpcCtx& c) { conn->io_mode = c.arg<uint32_t>(0); return 0u; };
     s->cmds[4] = [conn](IpcCtx& c) { c.push<int32_t>(conn->fd); return 0u; };
     s->cmds[5] = [conn](IpcCtx& c) {
@@ -624,10 +671,12 @@ std::shared_ptr<Service> make_ssl_connection() {
     s->cmds[6] = [conn](IpcCtx& c) { c.push<uint32_t>(conn->verify_opt); return 0u; };
     s->cmds[7] = [conn](IpcCtx& c) { c.push<uint32_t>(conn->io_mode); return 0u; };
     s->cmds[8] = [conn](IpcCtx&) {  // DoHandshake
+        if (std::getenv("NX_TRACE_NET")) log("ssl: DoHandshake");
         if (!net::online_enabled()) return kSslIoError;
         return conn->do_handshake();
     };
     s->cmds[9] = [conn](IpcCtx& c) {  // DoHandshakeGetServerCert -> (u32 size, u32 count)
+        if (std::getenv("NX_TRACE_NET")) log("ssl: DoHandshakeGetServerCert");
         if (!net::online_enabled()) return kSslIoError;
         const uint32_t res = conn->do_handshake();
         c.push<uint32_t>(0);
@@ -636,15 +685,31 @@ std::shared_ptr<Service> make_ssl_connection() {
     };
     s->cmds[10] = [conn](IpcCtx& c) {  // Read(out buffer) -> s32 bytes
         Buffer out = c.out_buf(0);
+        if (std::getenv("NX_TRACE_NET")) log("ssl: Read enter cap=%zu", out.size);
         uint32_t res = 0;
         const int32_t n = conn->read_tls(reinterpret_cast<uint8_t*>(out.addr), uint32_t(out.size), false, res);
+        if (std::getenv("NX_TRACE_NET")) {
+            char hex[192] = {};
+            const int show = n > 0 ? std::min<int>(n, 48) : 0;
+            const uint8_t* p = reinterpret_cast<const uint8_t*>(out.addr);
+            for (int i = 0; i < show; ++i) std::snprintf(hex + i * 3, sizeof(hex) - i * 3, "%02x ", p[i]);
+            log("ssl: Read(cap=%zu) -> n=%d res=%#x data: %s", out.size, n, res, hex);
+        }
         c.push<int32_t>(n);
         return res;
     };
     s->cmds[11] = [conn](IpcCtx& c) {  // Write(in buffer) -> s32 bytes
         Buffer in = c.in_buf(0);
+        if (std::getenv("NX_TRACE_NET")) {
+            char hex[192] = {};
+            const size_t show = std::min<size_t>(in.size, 48);
+            const uint8_t* p = reinterpret_cast<const uint8_t*>(in.addr);
+            for (size_t i = 0; i < show; ++i) std::snprintf(hex + i * 3, sizeof(hex) - i * 3, "%02x ", p[i]);
+            log("ssl: Write enter len=%zu data: %s", in.size, hex);
+        }
         uint32_t res = 0;
         const int32_t n = conn->write_tls(reinterpret_cast<const uint8_t*>(in.addr), uint32_t(in.size), res);
+        if (std::getenv("NX_TRACE_NET")) log("ssl: Write(len=%zu) -> n=%d res=%#x", in.size, n, res);
         c.push<int32_t>(n);
         return res;
     };
@@ -662,13 +727,20 @@ std::shared_ptr<Service> make_ssl_connection() {
     s->cmds[14] = [conn](IpcCtx& c) {  // Poll(u32 events, u32 timeout_ms) -> u32 out_events
         const uint32_t want = c.arg<uint32_t>(0);
         const uint32_t timeout_ms = c.arg<uint32_t>(4);
-        c.push<uint32_t>(conn->poll_tls(want, timeout_ms));
+        const uint32_t got = conn->poll_tls(want, timeout_ms);
+        if (std::getenv("NX_TRACE_NET")) log("ssl: Poll(want=%#x, to=%u) -> %#x", want, timeout_ms, got);
+        c.push<uint32_t>(got);
         return 0u;
     };
     s->cmds[15] = [conn](IpcCtx& c) { conn->session_cache_mode = c.arg<uint32_t>(0); return 0u; };
     s->cmds[16] = [conn](IpcCtx& c) { c.push<uint32_t>(conn->session_cache_mode); return 0u; };
     s->cmds[17] = [](IpcCtx&) { return 0u; };
     s->cmds[18] = [conn](IpcCtx& c) { conn->renegotiation_mode = c.arg<uint32_t>(0); return 0u; };
+    s->cmds[22] = [conn](IpcCtx& c) {
+        log("ssl: ISslConnection cmd 22 a0=%#x a1=%#x lr=%s", c.arg<uint32_t>(0), c.arg<uint32_t>(4),
+            describe(current_cpu().x[30]).c_str());
+        return 0u;
+    };
     s->cmds[25] = [conn](IpcCtx& c) {  // SetNextAlpnProto(wire buffer)
         const Buffer b = c.in_buf(0);
         if (b.addr && b.size >= 2) {
@@ -693,12 +765,12 @@ std::shared_ptr<Service> make_ssl_connection() {
 
 std::shared_ptr<Service> make_ssl_context() {
     auto s = std::make_shared<Service>("ISslContext");
-    s->cmds[0] = [](IpcCtx&) { return 0u; };  // SetOption
+    s->cmds[0] = [](IpcCtx& c) { if (std::getenv("NX_TRACE_NET")) log("ssl: Ctx SetOption(%#x)", c.arg<uint32_t>(0)); return 0u; };  // SetOption
     s->cmds[1] = [](IpcCtx& c) { c.push<int32_t>(0); return 0u; };
-    s->cmds[2] = [](IpcCtx& c) { c.push_object(make_ssl_connection()); return 0u; };  // CreateConnection
+    s->cmds[2] = [](IpcCtx& c) { if (std::getenv("NX_TRACE_NET")) log("ssl: Ctx CreateConnection"); c.push_object(make_ssl_connection()); return 0u; };  // CreateConnection
     s->cmds[3] = [](IpcCtx& c) { c.push<uint32_t>(0); return 0u; };
-    s->cmds[4] = [](IpcCtx& c) { c.push<uint64_t>(1); return 0u; };  // ImportServerPki
-    s->cmds[5] = [](IpcCtx& c) { c.push<uint64_t>(1); return 0u; };  // ImportClientPki
+    s->cmds[4] = [](IpcCtx& c) { if (std::getenv("NX_TRACE_NET")) log("ssl: Ctx ImportServerPki"); c.push<uint64_t>(1); return 0u; };  // ImportServerPki
+    s->cmds[5] = [](IpcCtx& c) { if (std::getenv("NX_TRACE_NET")) log("ssl: Ctx ImportClientPki"); c.push<uint64_t>(1); return 0u; };  // ImportClientPki
     s->cmds[10] = [](IpcCtx& c) { c.push<uint64_t>(1); return 0u; };  // ImportCrl
     return s;
 }
