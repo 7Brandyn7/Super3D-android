@@ -849,6 +849,53 @@ void vsnprintf_putc_122(CPU& c) {
     c.x[0] = ch;
 }
 
+Fn g_fn_curl_getaddr_4eea1c = nullptr;
+Fn g_fn_curl_errno_9c2de0 = nullptr;
+Fn g_fn_curl_lock_9c2ed0 = nullptr;
+Fn g_fn_curl_unlock_9c2ee0 = nullptr;
+Fn g_fn_curl_free_4ed054 = nullptr;
+Fn g_fn_curl_done_511d90 = nullptr;
+
+void curl_getaddrinfo_thread_122(CPU& c) {
+    const uint64_t tsd = c.x[0];
+    const uint64_t x20 = ld<uint64_t>(tsd + 0x70);
+    const uint64_t orig_sp = c.x[31];
+    c.x[31] -= 0x60;
+    const uint64_t hints = c.x[31];
+    std::memcpy(reinterpret_cast<void*>(hints), reinterpret_cast<const void*>(tsd + 0x28), 0x48);
+
+    c.x[0] = ld<uint64_t>(tsd + 0x10);
+    c.x[1] = ld<uint32_t>(tsd + 0x18);
+    c.x[2] = hints;
+    c.x[3] = 3;
+    if (g_fn_curl_getaddr_4eea1c) g_fn_curl_getaddr_4eea1c(c);
+    const uint64_t res = c.x[0];
+    st<uint64_t>(tsd + 0x20, res);
+    if (!res && g_fn_curl_errno_9c2de0) {
+        g_fn_curl_errno_9c2de0(c);
+        const uint32_t err = uint32_t(c.x[0]);
+        st<uint32_t>(tsd + 0x1c, err == 0 ? 0xcu : err);
+    }
+
+    c.x[0] = ld<uint64_t>(tsd);
+    if (g_fn_curl_lock_9c2ed0) g_fn_curl_lock_9c2ed0(c);
+    if (ld<uint32_t>(tsd + 8) != 0) {
+        c.x[0] = ld<uint64_t>(tsd);
+        if (g_fn_curl_unlock_9c2ee0) g_fn_curl_unlock_9c2ee0(c);
+        c.x[0] = tsd;
+        if (g_fn_curl_free_4ed054) g_fn_curl_free_4ed054(c);
+        c.x[0] = x20;
+        if (g_fn_curl_done_511d90) g_fn_curl_done_511d90(c);
+    } else {
+        st<uint32_t>(tsd + 8, 1u);
+        c.x[0] = ld<uint64_t>(tsd);
+        if (g_fn_curl_unlock_9c2ee0) g_fn_curl_unlock_9c2ee0(c);
+    }
+
+    c.x[31] = orig_sp;
+    c.x[0] = 0;
+}
+
 void hook_player_actor_movement(CPU& c) {
     const uint64_t pi = c.x[0] ? ld<uint64_t>(c.x[0] + 0x1d8) : 0;
     if (pi) st<uint8_t>(pi + 0xa0, overlay::analog_360() ? 1u : 0u);
@@ -870,8 +917,18 @@ void install_high_fps_hooks() {
     g_fn_proj_set = lm->table[g_off->proj_set / 4];
     g_fn_proj_update = lm->table[g_off->proj_update / 4];
 
-    if (g_off == &kOffsets122 && 0x4f3ec0 < main_info->text_size && !lm->table[0x4f3ec0 / 4]) {
-        lm->table[0x4f3ec0 / 4] = &vsnprintf_putc_122;
+    if (g_off == &kOffsets122) {
+        if (0x4f3ec0 < main_info->text_size && !lm->table[0x4f3ec0 / 4])
+            lm->table[0x4f3ec0 / 4] = &vsnprintf_putc_122;
+        if (0x4ed0a4 < main_info->text_size && !lm->table[0x4ed0a4 / 4]) {
+            g_fn_curl_getaddr_4eea1c = lm->table[0x4eea1c / 4];
+            g_fn_curl_errno_9c2de0 = lm->table[0x9c2de0 / 4];
+            g_fn_curl_lock_9c2ed0 = lm->table[0x9c2ed0 / 4];
+            g_fn_curl_unlock_9c2ee0 = lm->table[0x9c2ee0 / 4];
+            g_fn_curl_free_4ed054 = lm->table[0x4ed054 / 4];
+            g_fn_curl_done_511d90 = lm->table[0x511d90 / 4];
+            lm->table[0x4ed0a4 / 4] = &curl_getaddrinfo_thread_122;
+        }
     }
     const bool ok1 = install_hook(lm, g_off->proc_frame, &hook_proc_frame, g_orig_proc_frame);
     const bool ok2 = install_hook(lm, g_off->controller_mgr_calc, &hook_controller_calc, g_orig_controller_calc);
