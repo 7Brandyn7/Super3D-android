@@ -277,7 +277,13 @@ std::string default_data_root() {
         if (image && *image && appdir && realpath(appdir, mount) && self.rfind(std::string(mount) + "/", 0) == 0) {
             const char *xdg = std::getenv("XDG_DATA_HOME"), *home = std::getenv("HOME");
             const std::string base = xdg && *xdg ? xdg : std::string(home && *home ? home : "/tmp") + "/.local/share";
+#if defined(NX_GAME_NAME)
+            const bool is_sm3dw =
+                std::strcmp(NX_GAME_NAME, "sm3dw") == 0 || std::strcmp(NX_GAME_NAME, "super3d") == 0;
+            return base + (is_sm3dw ? "/super3d" : "/superwonders");
+#else
             return base + "/superwonders";
+#endif
         }
         const std::string dir = self.substr(0, self.rfind('/'));
         std::error_code ec;
