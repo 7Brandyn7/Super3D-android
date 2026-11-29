@@ -833,6 +833,8 @@ void patch_camera_constants() {
         patched_lerp ? 1 : 0, l0, l1, patched_speed ? 1 : 0, s2);
 }
 
+void noop_ret_122(CPU&) {}
+
 void vsnprintf_putc_122(CPU& c) {
     const uint64_t buf = c.x[1];
     const uint64_t pos = ld<uint64_t>(buf + 8);
@@ -920,6 +922,10 @@ void install_high_fps_hooks() {
     if (g_off == &kOffsets122) {
         if (0x4f3ec0 < main_info->text_size && !lm->table[0x4f3ec0 / 4])
             lm->table[0x4f3ec0 / 4] = &vsnprintf_putc_122;
+        if (0x50d8d4 < main_info->text_size && !lm->table[0x50d8d4 / 4])
+            lm->table[0x50d8d4 / 4] = &noop_ret_122;
+        if (0x51fe04 < main_info->text_size && !lm->table[0x51fe04 / 4])
+            lm->table[0x51fe04 / 4] = &noop_ret_122;
         if (0x4ed0a4 < main_info->text_size && !lm->table[0x4ed0a4 / 4]) {
             g_fn_curl_getaddr_4eea1c = lm->table[0x4eea1c / 4];
             g_fn_curl_errno_9c2de0 = lm->table[0x9c2de0 / 4];
