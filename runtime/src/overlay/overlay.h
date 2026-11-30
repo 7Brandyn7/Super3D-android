@@ -45,6 +45,8 @@ bool wiiu_physics();
 void set_wiiu_physics(bool on);
 bool analog_360();
 void set_analog_360(bool on);
+bool cheat_inf_time();
+bool cheat_999_lives();
 int camera_sensitivity();
 void set_camera_sensitivity(int pct);
 int fov_scale();

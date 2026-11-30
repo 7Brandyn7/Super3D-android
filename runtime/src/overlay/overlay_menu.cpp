@@ -188,7 +188,7 @@ constexpr const char* kPhysical[kControlCount] = {
     "A / Cross", "B / Circle", "X / Square", "Y / Triangle", "LB / L1", "RB / R1", "LT / L2", "RT / R2",
     "Start / +", "Back / -", "L3 / LS", "R3 / RS", "D-pad Left", "D-pad Up", "D-pad Right", "D-pad Down",
 };
-constexpr int kTabs = 7;
+constexpr int kTabs = 8;
 
 namespace desc {
 constexpr const char* language = "Language of this menu.";
@@ -2220,10 +2220,13 @@ void network_tab(MenuContext& c) {
     if (rows::toggle("Nextendo Online", &nx_on, false, nl.online_desc) && !version_blocked) {
         nextendo::set_enabled(nx_on);
         if (nx_on) {
-            const bool had_blocked = c.settings.speedrun_timer || c.settings.wiiu_physics || c.settings.analog_360;
+            const bool had_blocked = c.settings.speedrun_timer || c.settings.wiiu_physics || c.settings.analog_360 ||
+                                     c.settings.cheat_inf_time || c.settings.cheat_999_lives;
             c.settings.speedrun_timer = false;
             c.settings.wiiu_physics = false;
             c.settings.analog_360 = false;
+            c.settings.cheat_inf_time = false;
+            c.settings.cheat_999_lives = false;
             if (had_blocked) {
                 settings_changed(true);
                 ui::notify(nl.online_enabled_speedrun);
@@ -2632,6 +2635,34 @@ void debug_tab(MenuContext& c) {
     rows::end();
 }
 
+void cheats_tab(MenuContext& c) {
+    Settings& s = c.settings;
+    const int lang = std::clamp(s.language, 0, 12);
+    const bool it = (lang == 1);
+    const bool online_on = nextendo::status().enabled;
+    rows::begin("cheats", c.height);
+    rows::section(it ? "Trucchi" : "Cheats");
+    if (online_on) rows::disable_next();
+    bool inf_time = online_on ? false : s.cheat_inf_time;
+    if (rows::toggle(it ? "Tempo infinito" : "Inf time", &inf_time, false,
+                     it ? "Blocca il timer del livello in modo che il tempo non scada mai."
+                        : "Freezes the level timer so time never runs out.") &&
+        !online_on) {
+        s.cheat_inf_time = inf_time;
+        settings_changed(true);
+    }
+    if (online_on) rows::disable_next();
+    bool lives_999 = online_on ? false : s.cheat_999_lives;
+    if (rows::toggle(it ? "999 vite" : "999 lives", &lives_999, false,
+                     it ? "Imposta le vite a 999 ed evita di perderle quando muori."
+                        : "Locks player lives at 999 and prevents losing lives.") &&
+        !online_on) {
+        s.cheat_999_lives = lives_999;
+        settings_changed(true);
+    }
+    rows::end();
+}
+
 // The close X in the top-right corner (as Savage Wind's menu.mm: lit when hovered or selected).
 bool close_button(float k) {
     const float bx = 44 * k;
@@ -2709,8 +2740,9 @@ void draw_menu(MenuContext& c) {
         "الشبكة", "Сеть", "Ağ", "Netwerk", "网络", "網路",
     };
     const int lang_idx = std::clamp(s.language, 0, 12);
+    const char* cheat_tab_name = (lang_idx == 1) ? "Trucchi" : "Cheats";
     const char* names[kTabs] = {l.video, l.audio, l.controls, l.overlay, l.system,
-                                kNetworkTabNames[lang_idx], kDebugLabels[lang_idx].tab};
+                                kNetworkTabNames[lang_idx], kDebugLabels[lang_idx].tab, cheat_tab_name};
     int current = -1;
     // Tabs follow the keyboard / controller focus: moving onto a tab with the arrows or the D-pad shows it (next
     // frame), with no Enter or A needed. The mouse still selects by clicking. Only a change of focus moves the tab: L / R
@@ -2762,7 +2794,8 @@ void draw_menu(MenuContext& c) {
                 case 3: overlay_tab(c); break;
                 case 4: system_tab(c, l); break;
                 case 5: network_tab(c); break;
-                default: debug_tab(c); break;
+                case 6: debug_tab(c); break;
+                default: cheats_tab(c); break;
             }
             ImGui::EndChild();
             ImGui::PopStyleVar();

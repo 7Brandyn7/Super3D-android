@@ -62,6 +62,9 @@ struct GameOffsets {
     uint64_t proj_set;
     uint64_t proj_update;
     uint64_t camera_director_execute;
+    uint64_t stage_timer_sub_left_time;
+    uint64_t player_data_get_life;
+    uint64_t player_data_add_life;
 };
 
 constexpr GameOffsets kOffsets100 = {
@@ -85,6 +88,9 @@ constexpr GameOffsets kOffsets100 = {
     0x9979a0,
     0x997730,
     0x9140f0,
+    0x41bdd0,
+    0x40bf80,
+    0x40bfa0,
 };
 
 constexpr GameOffsets kOffsets122 = {
@@ -108,6 +114,9 @@ constexpr GameOffsets kOffsets122 = {
     0x99e960,
     0x99e6f0,
     0x91a960,
+    0x421920,
+    0x411980,
+    0x4119a0,
 };
 
 const GameOffsets* g_off = &kOffsets100;
@@ -122,6 +131,9 @@ Fn g_orig_controller_calc = nullptr;
 Fn g_orig_game_system_movement = nullptr;
 Fn g_orig_player_actor_movement = nullptr;
 Fn g_orig_camera_director_execute = nullptr;
+Fn g_orig_stage_timer_sub_left_time = nullptr;
+Fn g_orig_player_data_get_life = nullptr;
+Fn g_orig_player_data_add_life = nullptr;
 Fn g_orig_model_drawer_draws[11]{};
 Fn g_fn_clear_graphics = nullptr;
 Fn g_fn_update_graphics = nullptr;
@@ -1265,6 +1277,36 @@ void hook_player_actor_movement(CPU& c) {
     g_orig_player_actor_movement(c);
 }
 
+void hook_stage_timer_sub_left_time(CPU& c) {
+    if (overlay::cheat_inf_time()) return;
+    if (g_orig_stage_timer_sub_left_time) g_orig_stage_timer_sub_left_time(c);
+}
+
+void hook_player_data_get_life(CPU& c) {
+    if (overlay::cheat_999_lives()) {
+        const uint64_t self = c.x[0];
+        if (self) {
+            st<int32_t>(self + 0x80, 999);
+            st<uint8_t>(self + 0xf2, 0);
+        }
+        c.x[0] = 999;
+        return;
+    }
+    if (g_orig_player_data_get_life) g_orig_player_data_get_life(c);
+}
+
+void hook_player_data_add_life(CPU& c) {
+    if (overlay::cheat_999_lives()) {
+        const uint64_t self = c.x[0];
+        if (self) {
+            st<int32_t>(self + 0x80, 999);
+            st<uint8_t>(self + 0xf2, 0);
+        }
+        return;
+    }
+    if (g_orig_player_data_add_life) g_orig_player_data_add_life(c);
+}
+
 void install_high_fps_hooks() {
     const ModuleInfo* main_info = game_lib().main;
     if (!main_info) return;
@@ -1382,10 +1424,17 @@ void install_high_fps_hooks() {
     for (size_t i = 0; i < bf_nerves.size(); ++i) {
         if (install_hook(lm, bf_nerves[i], kBfNerveHooks[i], g_orig_bf_nerves[i])) ++bf_ok;
     }
-    log("sm3dw: high-fps hooks %s (v%s procFrame=%d ctrl=%d move=%d model=%d/%zu pm=%d cd=%d bf_cam=%d/%zu upd=%d@0x%llx calc=%d@0x%llx)",
+    const bool ok_tm = install_hook(lm, g_off->stage_timer_sub_left_time, &hook_stage_timer_sub_left_time,
+                                    g_orig_stage_timer_sub_left_time);
+    const bool ok_lf1 =
+        install_hook(lm, g_off->player_data_get_life, &hook_player_data_get_life, g_orig_player_data_get_life);
+    const bool ok_lf2 =
+        install_hook(lm, g_off->player_data_add_life, &hook_player_data_add_life, g_orig_player_data_add_life);
+    log("sm3dw: high-fps hooks %s (v%s procFrame=%d ctrl=%d move=%d model=%d/%zu pm=%d cd=%d bf_cam=%d/%zu upd=%d@0x%llx calc=%d@0x%llx cheats=%d/%d/%d)",
         g_hooks_installed ? "installed" : "FAILED", g_off->version, ok1 ? 1 : 0, ok2 ? 1 : 0, ok3 ? 1 : 0,
         model_ok, std::size(g_off->model_drawer_draws), ok_pi ? 1 : 0, ok_cd ? 1 : 0, bf_ok, bf_nerves.size(),
-        ok_bf_upd ? 1 : 0, (unsigned long long)bf_upd_off, ok_bf_calc ? 1 : 0, (unsigned long long)bf_calc_off);
+        ok_bf_upd ? 1 : 0, (unsigned long long)bf_upd_off, ok_bf_calc ? 1 : 0, (unsigned long long)bf_calc_off,
+        ok_tm ? 1 : 0, ok_lf1 ? 1 : 0, ok_lf2 ? 1 : 0);
 }
 
 }  // namespace

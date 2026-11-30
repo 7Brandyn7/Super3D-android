@@ -446,6 +446,9 @@ void set_analog_360(bool on) {
     settings_changed(true);
 }
 
+bool cheat_inf_time() { return g_settings.cheat_inf_time && !nextendo::status().enabled; }
+bool cheat_999_lives() { return g_settings.cheat_999_lives && !nextendo::status().enabled; }
+
 int camera_sensitivity() { return std::clamp(g_settings.camera_sensitivity, 25, 300); }
 
 void set_camera_sensitivity(int pct) {
