@@ -65,12 +65,52 @@ std::mutex g_gamepad_lock;
 std::array<SDL_Gamepad*, 4> g_gamepads{};
 std::atomic<bool> g_mouse_left_down{false}, g_mouse_right_down{false}, g_mouse_has_pos{false};
 std::atomic<int> g_mouse_x{0}, g_mouse_y{0}, g_mouse_gyro_dx{0}, g_mouse_gyro_dy{0};
+std::atomic<bool> g_mouse_camera{false}, g_mouse_camera_paused{false}, g_direct_mouse_camera{false};
+std::atomic<int> g_mouse_sensitivity{100}, g_mouse_left_action{1}, g_mouse_right_action{2};
+std::atomic<int> g_mouse_cam_dx{0}, g_mouse_cam_dy{0};
+std::atomic<bool> g_mouse_left_btn_held{false}, g_mouse_right_btn_held{false};
+std::atomic<uint64_t> g_mouse_left_pulse_until_ns{0}, g_mouse_right_pulse_until_ns{0};
+std::atomic<uint64_t> g_mouse_wheel_left_until_ns{0}, g_mouse_wheel_right_until_ns{0};
+std::atomic<uint64_t> g_mouse_item_bar_until_ns{0};
 std::array<std::atomic<uint64_t>, 4> g_pending_rumble{};
 std::atomic<int> g_rumble_strength{100};  // percent
 std::array<std::atomic<int>, 4> g_pad_left_deadzone{{{16}, {16}, {16}, {16}}};
 std::array<std::atomic<int>, 4> g_pad_right_deadzone{{{16}, {16}, {16}, {16}}};
 std::atomic<bool> g_window_focused{true};
 std::atomic<bool> g_pause_in_background{false};
+
+bool mouse_camera_can_toggle() {
+    return g_mouse_camera.load(std::memory_order_relaxed) && g_window &&
+           g_window_focused.load(std::memory_order_relaxed) &&
+           !overlay::is_open() && !overlay::wants_mouse() && !overlay::wants_keyboard();
+}
+
+bool mouse_camera_active() {
+    return mouse_camera_can_toggle() && !g_mouse_camera_paused.load(std::memory_order_relaxed);
+}
+
+void reset_mouse_camera_input() {
+    g_mouse_left_down.store(false, std::memory_order_relaxed);
+    g_mouse_left_btn_held.store(false, std::memory_order_relaxed);
+    g_mouse_right_btn_held.store(false, std::memory_order_relaxed);
+    g_mouse_left_pulse_until_ns.store(0, std::memory_order_relaxed);
+    g_mouse_right_pulse_until_ns.store(0, std::memory_order_relaxed);
+    g_mouse_wheel_left_until_ns.store(0, std::memory_order_relaxed);
+    g_mouse_wheel_right_until_ns.store(0, std::memory_order_relaxed);
+    g_mouse_item_bar_until_ns.store(0, std::memory_order_relaxed);
+    g_mouse_cam_dx.store(0, std::memory_order_relaxed);
+    g_mouse_cam_dy.store(0, std::memory_order_relaxed);
+    g_mouse_has_pos.store(false, std::memory_order_relaxed);
+}
+
+void apply_mouse_button_action(int action, bool held, uint64_t pulse_until, uint64_t now_ns, PadState& p) {
+    constexpr uint64_t kHeldBits[12] = {0, 0, kUp, kB, kY, kZL, kL, kA, kX, kZR, kLeft, kRight};
+    if (action == 1) {
+        if (pulse_until && now_ns < pulse_until) p.buttons |= (p.buttons & kY) ? kX : kY;
+    } else if (action >= 2 && action < 12 && held) {
+        p.buttons |= kHeldBits[action];
+    }
+}
 
 void update_audio_gain(const overlay::Settings& s) {
     const bool muted = s.muted || (s.mute_in_background && !g_window_focused.load(std::memory_order_relaxed)) || paused();
@@ -132,6 +172,11 @@ void apply_settings(const overlay::Settings& s, bool persist) {
     g_keyboard_separate = s.keyboard_separate;
     g_button_icons = std::clamp(s.button_icons, 0, 3);
     g_controller_preset = std::clamp(s.controller_preset, 0, 1);
+    g_mouse_camera.store(s.mouse_camera, std::memory_order_relaxed);
+    if (!s.mouse_camera) g_mouse_camera_paused.store(false, std::memory_order_relaxed);
+    g_mouse_sensitivity.store(std::clamp(s.mouse_sensitivity, 10, 500), std::memory_order_relaxed);
+    g_mouse_left_action.store(std::clamp(s.mouse_left_action, 0, 11), std::memory_order_relaxed);
+    g_mouse_right_action.store(std::clamp(s.mouse_right_action, 0, 11), std::memory_order_relaxed);
     for (size_t h = 0; h < overlay::kHotkeyCount; ++h)
         if (s.hotkey_bindings[h] > 0) g_hotkey_bindings[h] = s.hotkey_bindings[h];
     if (s.monitor != before.monitor || s.fullscreen != before.fullscreen || s.width != before.width ||
@@ -250,6 +295,25 @@ void rumble_player(unsigned player, float low, float high) {
 void rumble_player_hd(unsigned, const float*, const float*) {}  // no Switch 2 Bluetooth driver here
 void rumble(float low, float high) { rumble_player(0, low, high); }
 
+void set_direct_mouse_camera(bool enabled) {
+    g_direct_mouse_camera.store(enabled, std::memory_order_relaxed);
+}
+
+bool take_mouse_camera_delta(int& dx, int& dy, float& sensitivity) {
+    if (!mouse_camera_active()) {
+        g_mouse_cam_dx.store(0, std::memory_order_relaxed);
+        g_mouse_cam_dy.store(0, std::memory_order_relaxed);
+        dx = 0;
+        dy = 0;
+        sensitivity = 1.0f;
+        return false;
+    }
+    dx = g_mouse_cam_dx.exchange(0, std::memory_order_relaxed);
+    dy = g_mouse_cam_dy.exchange(0, std::memory_order_relaxed);
+    sensitivity = float(std::clamp(g_mouse_sensitivity.load(std::memory_order_relaxed), 10, 500)) / 100.0f;
+    return dx != 0 || dy != 0;
+}
+
 void read_pad(PadState& p) {
     {
         std::lock_guard lk(g_pad_lock);
@@ -258,6 +322,43 @@ void read_pad(PadState& p) {
         if (g_pad.ly) p.ly = g_pad.ly;
         if (g_pad.rx) p.rx = g_pad.rx;
         if (g_pad.ry) p.ry = g_pad.ry;
+    }
+    if (mouse_camera_active()) {
+        const uint64_t now_ns = SDL_GetTicksNS();
+        if (p.buttons & kB) g_mouse_item_bar_until_ns.store(0, std::memory_order_relaxed);
+        const uint64_t item_until = g_mouse_item_bar_until_ns.load(std::memory_order_relaxed);
+        const uint64_t left_pulse = g_mouse_left_pulse_until_ns.load(std::memory_order_relaxed);
+        if (item_until && now_ns < item_until && left_pulse && now_ns < left_pulse &&
+            g_mouse_left_action.load(std::memory_order_relaxed) == 1) {
+            p.buttons |= kA;
+            g_mouse_item_bar_until_ns.store(left_pulse, std::memory_order_relaxed);
+        } else {
+            apply_mouse_button_action(g_mouse_left_action.load(std::memory_order_relaxed),
+                                      g_mouse_left_btn_held.load(std::memory_order_relaxed), left_pulse, now_ns, p);
+        }
+        apply_mouse_button_action(g_mouse_right_action.load(std::memory_order_relaxed),
+                                  g_mouse_right_btn_held.load(std::memory_order_relaxed),
+                                  g_mouse_right_pulse_until_ns.load(std::memory_order_relaxed), now_ns, p);
+        const uint64_t wl = g_mouse_wheel_left_until_ns.load(std::memory_order_relaxed);
+        const uint64_t wr = g_mouse_wheel_right_until_ns.load(std::memory_order_relaxed);
+        if (wl && now_ns < wl) p.buttons |= kLeft;
+        if (wr && now_ns < wr) p.buttons |= kRight;
+    }
+    if (!g_direct_mouse_camera.load(std::memory_order_relaxed) && mouse_camera_active()) {
+        const int dx = g_mouse_cam_dx.exchange(0, std::memory_order_relaxed);
+        const int dy = g_mouse_cam_dy.exchange(0, std::memory_order_relaxed);
+        if (dx != 0 || dy != 0) {
+            const float sens = float(std::clamp(g_mouse_sensitivity.load(std::memory_order_relaxed), 10, 500)) / 100.0f;
+            const float dlen = std::sqrt(float(dx) * float(dx) + float(dy) * float(dy));
+            const float scale = (float(kStickMax) / 2.5f) * sens;
+            constexpr float kMinStick = float(kStickMax) * 0.45f;
+            const float out_mag = std::min(float(kStickMax), kMinStick + dlen * scale);
+            p.rx = int32_t(std::clamp(int64_t(p.rx) + std::lround((float(dx) / dlen) * out_mag), int64_t(-kStickMax), int64_t(kStickMax)));
+            p.ry = int32_t(std::clamp(int64_t(p.ry) + std::lround((-float(dy) / dlen) * out_mag), int64_t(-kStickMax), int64_t(kStickMax)));
+        }
+    } else {
+        g_mouse_cam_dx.store(0, std::memory_order_relaxed);
+        g_mouse_cam_dy.store(0, std::memory_order_relaxed);
     }
     input_script(p);
     overlay::filter_pad(p);  // controller navigation of the menu; the game sees nothing while it is open
@@ -320,7 +421,8 @@ bool read_sixaxis(unsigned player, SixAxisState& out) {
 }
 bool read_touch(TouchPoint& out) {
     out = {};
-    if (!g_mouse_left_down.load(std::memory_order_relaxed) || overlay::wants_mouse() || !g_window) return false;
+    if (mouse_camera_active() || !g_mouse_left_down.load(std::memory_order_relaxed) || overlay::wants_mouse() || !g_window)
+        return false;
     int cw = 0, ch = 0;
     SDL_GetWindowSize(g_window, &cw, &ch);
     if (cw <= 0 || ch <= 0) return false;
@@ -536,6 +638,9 @@ bool handle_event(const SDL_Event& e) {
             if (overlay::wants_mouse() && g_window) {
                 float d = SDL_GetWindowPixelDensity(g_window);
                 overlay::mouse_move(e.motion.x * d, e.motion.y * d);
+            } else if (mouse_camera_active()) {
+                g_mouse_cam_dx.fetch_add(int(std::lround(e.motion.xrel)), std::memory_order_relaxed);
+                g_mouse_cam_dy.fetch_add(int(std::lround(e.motion.yrel)), std::memory_order_relaxed);
             } else if (g_mouse_right_down.load(std::memory_order_relaxed)) {
                 g_mouse_gyro_dx.fetch_add(int(std::lround(e.motion.xrel)), std::memory_order_relaxed);
                 g_mouse_gyro_dy.fetch_add(int(std::lround(e.motion.yrel)), std::memory_order_relaxed);
@@ -544,16 +649,55 @@ bool handle_event(const SDL_Event& e) {
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP: {
             const bool down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
-            if (e.button.button == SDL_BUTTON_LEFT) g_mouse_left_down.store(down && !overlay::wants_mouse(), std::memory_order_relaxed);
-            if (e.button.button == SDL_BUTTON_RIGHT) g_mouse_right_down.store(down && !overlay::wants_mouse(), std::memory_order_relaxed);
             if (overlay::wants_mouse()) {
                 int b = e.button.button == SDL_BUTTON_LEFT ? 0 : e.button.button == SDL_BUTTON_RIGHT ? 1 : 2;
                 overlay::mouse_button(b, down);
+                return true;
             }
+            if (e.button.button == SDL_BUTTON_MIDDLE && down && mouse_camera_can_toggle()) {
+                const bool paused = !g_mouse_camera_paused.load(std::memory_order_relaxed);
+                g_mouse_camera_paused.store(paused, std::memory_order_relaxed);
+                reset_mouse_camera_input();
+                update_mouse_capture();
+                return true;
+            }
+            if (mouse_camera_active()) {
+                if (e.button.button == SDL_BUTTON_LEFT) {
+                    g_mouse_left_btn_held.store(down, std::memory_order_relaxed);
+                    if (down) g_mouse_left_pulse_until_ns.store(SDL_GetTicksNS() + 40'000'000ull, std::memory_order_relaxed);
+                } else if (e.button.button == SDL_BUTTON_RIGHT) {
+                    g_mouse_right_btn_held.store(down, std::memory_order_relaxed);
+                    if (down) {
+                        const uint64_t now_ns = SDL_GetTicksNS();
+                        g_mouse_right_pulse_until_ns.store(now_ns + 40'000'000ull, std::memory_order_relaxed);
+                        if (g_mouse_right_action.load(std::memory_order_relaxed) == 2) {
+                            const uint64_t cur = g_mouse_item_bar_until_ns.load(std::memory_order_relaxed);
+                            g_mouse_item_bar_until_ns.store((cur && now_ns < cur) ? 0ull : (now_ns + 8'000'000'000ull),
+                                                            std::memory_order_relaxed);
+                        }
+                    }
+                }
+                return true;
+            }
+            if (e.button.button == SDL_BUTTON_LEFT) g_mouse_left_down.store(down, std::memory_order_relaxed);
+            if (e.button.button == SDL_BUTTON_RIGHT) g_mouse_right_down.store(down, std::memory_order_relaxed);
             return true;
         }
         case SDL_EVENT_MOUSE_WHEEL:
-            if (overlay::wants_mouse()) overlay::mouse_wheel(e.wheel.y);
+            if (overlay::wants_mouse()) {
+                overlay::mouse_wheel(e.wheel.y);
+            } else if (mouse_camera_active()) {
+                const float wy = (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) ? -e.wheel.y : e.wheel.y;
+                const uint64_t now_ns = SDL_GetTicksNS();
+                if (wy > 0.0f) {
+                    g_mouse_wheel_right_until_ns.store(now_ns + 40'000'000ull, std::memory_order_relaxed);
+                } else if (wy < 0.0f) {
+                    g_mouse_wheel_left_until_ns.store(now_ns + 40'000'000ull, std::memory_order_relaxed);
+                }
+                if (wy != 0.0f && g_mouse_item_bar_until_ns.load(std::memory_order_relaxed) > now_ns) {
+                    g_mouse_item_bar_until_ns.store(now_ns + 8'000'000'000ull, std::memory_order_relaxed);
+                }
+            }
             return true;
         default:
             return false;
@@ -711,8 +855,17 @@ void sample_input() {
 
 void set_window_focused(bool focused) {
     g_window_focused.store(focused, std::memory_order_relaxed);
+    if (!focused) reset_mouse_camera_input();
     std::lock_guard lk(g_settings_lock);
     update_audio_gain(g_settings);
+}
+
+void update_mouse_capture() {
+    if (!g_window) return;
+    const bool active = mouse_camera_active();
+    if (SDL_GetWindowRelativeMouseMode(g_window) != active) {
+        SDL_SetWindowRelativeMouseMode(g_window, active);
+    }
 }
 
 }  // namespace linux_host

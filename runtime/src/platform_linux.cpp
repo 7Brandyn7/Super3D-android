@@ -656,6 +656,7 @@ int main() {
             const bool wanted = nx::overlay::enabled() && nx::overlay::wants_mouse();
             if (wanted && !SDL_TextInputActive(g_window)) SDL_StartTextInput(g_window);
             else if (!wanted && SDL_TextInputActive(g_window)) SDL_StopTextInput(g_window);
+            linux_host::update_mouse_capture();
         }
         SDL_Event e;
         while (SDL_PollEvent(&e)) {

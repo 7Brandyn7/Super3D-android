@@ -1598,7 +1598,7 @@ void controls(MenuContext& c, const Labels& l) {
          "調整 3D 世界與狂怒世界中的 3D 相機視野。"},
     };
     const char* const* cam = kControlCameraText[lang];
-#ifdef _WIN32
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
     if (rows::toggle(cam[0], &s.mouse_camera, kDefaults.mouse_camera, cam[1]))
         settings_changed(true);
     if (rows::integer(cam[2], &s.mouse_sensitivity, 10, 500, 10, kDefaults.mouse_sensitivity, "%d%%", cam[3]))
