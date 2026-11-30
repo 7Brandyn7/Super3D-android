@@ -62,7 +62,7 @@ struct GameOffsets {
     uint64_t proj_set;
     uint64_t proj_update;
     uint64_t camera_director_execute;
-    uint64_t stage_timer_sub_left_time;
+    uint64_t timer_nrv_countdown;
     uint64_t player_data_get_life;
     uint64_t player_data_add_life;
 };
@@ -88,7 +88,7 @@ constexpr GameOffsets kOffsets100 = {
     0x9979a0,
     0x997730,
     0x9140f0,
-    0x41bdd0,
+    0x19ac20,
     0x40bf80,
     0x40bfa0,
 };
@@ -114,7 +114,7 @@ constexpr GameOffsets kOffsets122 = {
     0x99e960,
     0x99e6f0,
     0x91a960,
-    0x421920,
+    0x19cd40,
     0x411980,
     0x4119a0,
 };
@@ -131,7 +131,7 @@ Fn g_orig_controller_calc = nullptr;
 Fn g_orig_game_system_movement = nullptr;
 Fn g_orig_player_actor_movement = nullptr;
 Fn g_orig_camera_director_execute = nullptr;
-Fn g_orig_stage_timer_sub_left_time = nullptr;
+Fn g_orig_timer_nrv_countdown = nullptr;
 Fn g_orig_player_data_get_life = nullptr;
 Fn g_orig_player_data_add_life = nullptr;
 Fn g_orig_model_drawer_draws[11]{};
@@ -1277,9 +1277,16 @@ void hook_player_actor_movement(CPU& c) {
     g_orig_player_actor_movement(c);
 }
 
-void hook_stage_timer_sub_left_time(CPU& c) {
-    if (overlay::cheat_inf_time()) return;
-    if (g_orig_stage_timer_sub_left_time) g_orig_stage_timer_sub_left_time(c);
+void hook_timer_nrv_countdown(CPU& c) {
+    if (overlay::cheat_inf_time()) {
+        const uint64_t keeper = c.x[1];
+        const uint64_t actor = keeper ? ld<uint64_t>(keeper) : 0;
+        const uint64_t timer = actor ? ld<uint64_t>(actor + 0x138) : 0;
+        if (timer) {
+            st<int32_t>(timer + 0x38, ld<int32_t>(timer + 0x38) + 1);
+        }
+    }
+    if (g_orig_timer_nrv_countdown) g_orig_timer_nrv_countdown(c);
 }
 
 void hook_player_data_get_life(CPU& c) {
@@ -1424,8 +1431,8 @@ void install_high_fps_hooks() {
     for (size_t i = 0; i < bf_nerves.size(); ++i) {
         if (install_hook(lm, bf_nerves[i], kBfNerveHooks[i], g_orig_bf_nerves[i])) ++bf_ok;
     }
-    const bool ok_tm = install_hook(lm, g_off->stage_timer_sub_left_time, &hook_stage_timer_sub_left_time,
-                                    g_orig_stage_timer_sub_left_time);
+    const bool ok_tm = install_hook(lm, g_off->timer_nrv_countdown, &hook_timer_nrv_countdown,
+                                    g_orig_timer_nrv_countdown);
     const bool ok_lf1 =
         install_hook(lm, g_off->player_data_get_life, &hook_player_data_get_life, g_orig_player_data_get_life);
     const bool ok_lf2 =
