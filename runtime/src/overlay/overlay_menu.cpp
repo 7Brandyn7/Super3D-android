@@ -1603,6 +1603,29 @@ void controls(MenuContext& c, const Labels& l) {
         settings_changed(true);
     if (rows::integer(cam[2], &s.mouse_sensitivity, 10, 500, 10, kDefaults.mouse_sensitivity, "%d%%", cam[3]))
         settings_changed(true);
+    {
+        static const char* const kMouseActionsEn[12] = {
+            "Off", "Action (Tap)", "Drop Item (D-Up)", "Jump (B)", "Dash / Action (Hold Y)",
+            "Crouch / Dive (ZL)", "Center Camera (L)", "Use / Confirm (A)", "Roll / Spin (X)",
+            "Ground Pound (ZR)", "Item Bar Left (D-Left)", "Item Bar Right (D-Right)",
+        };
+        static const char* const kMouseActionsIt[12] = {
+            "Disattivato", "Azione (Tocco)", "Lascia oggetto (Su)", "Salta (B)", "Scatto / Azione (Y)",
+            "Accovacciati (ZL)", "Centra visuale (L)", "Conferma (A)", "Capriola (X)",
+            "Schianto (ZR)", "Oggetti sinistra", "Oggetti destra",
+        };
+        const char* const* opts = (lang == 1) ? kMouseActionsIt : kMouseActionsEn;
+        const char* l_lbl = (lang == 1) ? "Click sinistro mouse" : "Mouse left click";
+        const char* l_dsc = (lang == 1) ? "Azione assegnata al tasto sinistro quando la telecamera mouse è attiva."
+                                        : "Action bound to left click while Mouse camera is active.";
+        const char* r_lbl = (lang == 1) ? "Click destro mouse" : "Mouse right click";
+        const char* r_dsc = (lang == 1) ? "Azione assegnata al tasto destro quando la telecamera mouse è attiva."
+                                        : "Action bound to right click while Mouse camera is active.";
+        if (rows::choice(l_lbl, &s.mouse_left_action, opts, 12, kDefaults.mouse_left_action, l_dsc))
+            settings_changed(true);
+        if (rows::choice(r_lbl, &s.mouse_right_action, opts, 12, kDefaults.mouse_right_action, r_dsc))
+            settings_changed(true);
+    }
 #endif
     if (rows::integer(cam[4], &s.camera_sensitivity, 25, 300, 25, kDefaults.camera_sensitivity, "%d%%", cam[5]))
         settings_changed(true);
@@ -1772,6 +1795,8 @@ void controls(MenuContext& c, const Labels& l) {
             s.keyboard_separate = kDefaults.keyboard_separate;
             s.mouse_camera = kDefaults.mouse_camera;
             s.mouse_sensitivity = kDefaults.mouse_sensitivity;
+            s.mouse_left_action = kDefaults.mouse_left_action;
+            s.mouse_right_action = kDefaults.mouse_right_action;
             s.camera_sensitivity = kDefaults.camera_sensitivity;
             s.fov_scale = kDefaults.fov_scale;
             s.player_devices = kDefaults.player_devices;

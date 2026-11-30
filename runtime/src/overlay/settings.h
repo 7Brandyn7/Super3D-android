@@ -64,6 +64,8 @@ struct Settings {
     std::array<int, 4> pad_right_deadzones{16, 16, 16, 16};  // per-pad right stick deadzone, percent (0..34)
     bool mouse_camera = false;     // use mouse movement to control the camera (right stick)
     int mouse_sensitivity = 100;   // mouse camera sensitivity, percent (10..300)
+    int mouse_left_action = 1;     // 0=Off, 1=Action(Tap), 2=Drop Item(D-Up), 3..11=buttons
+    int mouse_right_action = 2;
     int camera_sensitivity = 100;  // in-game camera speed multiplier, percent (25..300)
     int fov_scale = 100;           // field of view multiplier, percent (80..150)
     bool wiiu_physics = false;     // restore original Wii U movement & physics (PlayerConstOld)

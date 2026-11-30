@@ -93,6 +93,8 @@ bool load_settings(const std::string& path, Settings& s) {
         else if (std::sscanf(l, "right_stick_deadzone=%d", &v) == 1) s.pad_right_deadzones.fill(std::clamp(v, 0, 34));
         else if (std::sscanf(l, "mouse_camera=%d", &v) == 1) s.mouse_camera = v != 0;
         else if (std::sscanf(l, "mouse_sensitivity=%d", &v) == 1) s.mouse_sensitivity = std::clamp(v, 10, 500);
+        else if (std::sscanf(l, "mouse_left_action=%d", &v) == 1) s.mouse_left_action = std::clamp(v, 0, 11);
+        else if (std::sscanf(l, "mouse_right_action=%d", &v) == 1) s.mouse_right_action = std::clamp(v, 0, 11);
         else if (std::sscanf(l, "camera_sensitivity=%d", &v) == 1) s.camera_sensitivity = std::clamp(v, 25, 300);
         else if (std::sscanf(l, "fov_scale=%d", &v) == 1) s.fov_scale = std::clamp(v, 80, 150);
         else if (std::sscanf(l, "wiiu_physics=%d", &v) == 1) s.wiiu_physics = v != 0;
@@ -159,6 +161,7 @@ void save_settings(const std::string& path, const Settings& s) {
       << "\ndiscord_rpc=" << s.discord_rpc
       << "\nkeyboard_separate=" << s.keyboard_separate
       << "\nmouse_camera=" << s.mouse_camera << "\nmouse_sensitivity=" << s.mouse_sensitivity
+      << "\nmouse_left_action=" << s.mouse_left_action << "\nmouse_right_action=" << s.mouse_right_action
       << "\ncamera_sensitivity=" << s.camera_sensitivity << "\nfov_scale=" << s.fov_scale
       << "\nwiiu_physics=" << s.wiiu_physics
       << "\nanalog_360=" << s.analog_360
