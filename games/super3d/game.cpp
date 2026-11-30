@@ -674,6 +674,166 @@ void apply_camera_sensitivity() {
     log("sm3dw: camera_sensitivity=%d%% (mult=%.2f, bf=%.2f, s2=%.2f)", pct, mult, bf_fast[1], fast[2]);
 }
 
+uint64_t g_bf_cam = 0;
+std::vector<uint64_t> g_bf_cams_active;
+std::vector<uint64_t> g_bf_cams_calced;
+float g_bf_pending_dyaw = 0.0f;
+float g_bf_pending_dpitch = 0.0f;
+
+void apply_bf_cam_deltas(uint64_t bf_cam, float dyaw, float dpitch) {
+    float yaw = ld<float>(bf_cam + 0x1b8) + dyaw;
+    while (yaw >= 180.0f) yaw -= 360.0f;
+    while (yaw < -180.0f) yaw += 360.0f;
+    st<float>(bf_cam + 0x1b8, yaw);
+    st<float>(bf_cam + 0x1bc, yaw);
+    st<float>(bf_cam + 0x1e4, 0.0f);
+    st<uint32_t>(bf_cam + 0x220, 2);
+
+    const uint64_t pitch_obj = ld<uint64_t>(bf_cam + 0x150);
+    if (pitch_obj >= 0x100000000ull) {
+        float pitch = ld<float>(pitch_obj + 0xc8) + dpitch;
+        pitch = std::clamp(pitch, -35.0f, 75.0f);
+        st<float>(pitch_obj + 0xc8, pitch);
+        st<float>(pitch_obj + 0xcc, pitch);
+        st<float>(pitch_obj + 0xd8, pitch);
+        st<float>(pitch_obj + 0xdc, pitch);
+        st<float>(pitch_obj + 0xe0, pitch);
+        const uint64_t p_arr = ld<uint64_t>(pitch_obj + 0x90);
+        if (p_arr >= 0x100000000ull) st<float>(p_arr, pitch);
+        st<float>(bf_cam + 0x1e0, pitch);
+        st<uint8_t>(bf_cam + 0x213, 1);
+    }
+    st<float>(bf_cam + 0x1e8, 0.0f);
+}
+
+void record_bf_cam(uint64_t bf_cam) {
+    if (bf_cam < 0x100000000ull) return;
+    g_bf_cam = bf_cam;
+    for (uint64_t p : g_bf_cams_active)
+        if (p == bf_cam) return;
+    if (g_bf_cams_active.size() < 4) g_bf_cams_active.push_back(bf_cam);
+}
+
+constexpr size_t kMaxBfNerves = 8;
+Fn g_orig_bf_nerves[kMaxBfNerves] = {};
+
+template <size_t I>
+void hook_bf_nerve(CPU& c) {
+    const uint64_t bf_cam = (c.x[1] >= 0x100000000ull) ? ld<uint64_t>(c.x[1]) : 0;
+    record_bf_cam(bf_cam);
+    if (g_orig_bf_nerves[I]) g_orig_bf_nerves[I](c);
+}
+
+constexpr Fn kBfNerveHooks[kMaxBfNerves] = {
+    &hook_bf_nerve<0>, &hook_bf_nerve<1>, &hook_bf_nerve<2>, &hook_bf_nerve<3>,
+    &hook_bf_nerve<4>, &hook_bf_nerve<5>, &hook_bf_nerve<6>, &hook_bf_nerve<7>,
+};
+
+Fn g_orig_bf_cam_update = nullptr;
+Fn g_orig_bf_cam_calc = nullptr;
+
+void hook_bf_cam_update(CPU& c) {
+    record_bf_cam(c.x[0]);
+    if (g_orig_bf_cam_update) g_orig_bf_cam_update(c);
+}
+
+void hook_bf_cam_calc(CPU& c) {
+    const uint64_t bf_cam = c.x[0];
+    record_bf_cam(bf_cam);
+    const bool has_d = (g_bf_pending_dyaw != 0.0f || g_bf_pending_dpitch != 0.0f) && bf_cam >= 0x100000000ull;
+    uint8_t saved_2a9 = 0;
+    if (has_d) {
+        apply_bf_cam_deltas(bf_cam, g_bf_pending_dyaw, g_bf_pending_dpitch);
+        saved_2a9 = ld<uint8_t>(bf_cam + 0x2a9);
+        st<uint8_t>(bf_cam + 0x2a9, 1);
+        g_bf_cams_calced.push_back(bf_cam);
+    }
+    if (g_orig_bf_cam_calc) g_orig_bf_cam_calc(c);
+    if (has_d) st<uint8_t>(bf_cam + 0x2a9, saved_2a9);
+}
+
+uint64_t find_bf_cam_calc_off() {
+    if (!g_main_base || !g_off || !g_off->bf_camera_speed_ro) return 0;
+    const uint64_t target = g_off->bf_camera_speed_ro;
+    const uint64_t target_page = target & ~0xfffull;
+    const uint32_t target_lo = uint32_t(target & 0xfffu);
+    for (uint64_t off = 0x1000; off < 0xd00000; off += 4) {
+        const uint32_t insn = ld<uint32_t>(g_main_base + off);
+        if ((insn & 0x9f000000u) != 0x90000000u) continue;
+        int32_t imm = int32_t(((insn >> 29) & 3u) | (((insn >> 5) & 0x7ffffu) << 2));
+        if (imm & (1 << 20)) imm -= (1 << 21);
+        const uint64_t page = (off & ~0xfffull) + (int64_t(imm) << 12);
+        if (page != target_page) continue;
+        const uint32_t i2 = ld<uint32_t>(g_main_base + off + 4);
+        if ((i2 & 0xff800000u) != 0x91000000u || ((i2 >> 10) & 0xfffu) != target_lo) continue;
+        for (uint64_t back = 0x1000; back <= 0x4000 && back <= off; back += 4) {
+            const uint64_t p = off - back;
+            if (ld<uint32_t>(g_main_base + p) == 0xfc160feeu &&
+                ld<uint32_t>(g_main_base + p + 4) == 0x6d0133edu &&
+                ld<uint32_t>(g_main_base + p + 8) == 0x6d022bebu &&
+                ld<uint32_t>(g_main_base + p + 12) == 0x6d0323e9u) {
+                return p;
+            }
+        }
+    }
+    return 0;
+}
+
+uint64_t find_bf_cam_update_off() {
+    if (!g_main_base || !g_off || !g_off->bf_camera_speed_ro) return 0;
+    const uint64_t target = g_off->bf_camera_speed_ro;
+    const uint64_t target_page = target & ~0xfffull;
+    const uint32_t target_lo = uint32_t(target & 0xfffu);
+    for (uint64_t off = 0x1000; off < 0xd00000; off += 4) {
+        const uint32_t insn = ld<uint32_t>(g_main_base + off);
+        if ((insn & 0x9f000000u) != 0x90000000u) continue;
+        int32_t imm = int32_t(((insn >> 29) & 3u) | (((insn >> 5) & 0x7ffffu) << 2));
+        if (imm & (1 << 20)) imm -= (1 << 21);
+        const uint64_t page = (off & ~0xfffull) + (int64_t(imm) << 12);
+        if (page != target_page) continue;
+        const uint32_t i2 = ld<uint32_t>(g_main_base + off + 4);
+        if ((i2 & 0xff800000u) != 0x91000000u || ((i2 >> 10) & 0xfffu) != target_lo) continue;
+        for (uint64_t back = 0x100; back <= 0x1400 && back <= off; back += 4) {
+            const uint64_t p = off - back;
+            if (ld<uint32_t>(g_main_base + p) == 0xa9be4ff4u &&
+                ld<uint32_t>(g_main_base + p + 4) == 0xa9017bfdu &&
+                ld<uint32_t>(g_main_base + p + 8) == 0x910043fdu &&
+                ld<uint32_t>(g_main_base + p + 12) == 0xaa0103f3u &&
+                ld<uint32_t>(g_main_base + p + 16) == 0xaa0003f4u) {
+                return p;
+            }
+        }
+    }
+    return 0;
+}
+
+std::vector<uint64_t> find_bf_cam_nerve_offs() {
+    std::vector<uint64_t> offs;
+    if (!g_main_base || !g_off || !g_off->bf_camera_speed_ro) return offs;
+    const uint64_t target = g_off->bf_camera_speed_ro;
+    const uint64_t target_page = target & ~0xfffull;
+    const uint32_t target_lo = uint32_t(target & 0xfffu);
+    for (uint64_t off = 0x1000; off < 0xd00000; off += 4) {
+        const uint32_t insn = ld<uint32_t>(g_main_base + off);
+        if ((insn & 0x9f000000u) != 0x90000000u) continue;
+        int32_t imm = int32_t(((insn >> 29) & 3u) | (((insn >> 5) & 0x7ffffu) << 2));
+        if (imm & (1 << 20)) imm -= (1 << 21);
+        const uint64_t page = (off & ~0xfffull) + (int64_t(imm) << 12);
+        if (page != target_page) continue;
+        const uint32_t i2 = ld<uint32_t>(g_main_base + off + 4);
+        if ((i2 & 0xff800000u) != 0x91000000u || ((i2 >> 10) & 0xfffu) != target_lo) continue;
+        // Scan forward for the Nerve execute thunks: ldr x0, [x1] (0xf9400020) + b <imm>
+        for (uint64_t fwd = 0; fwd <= 0x1300 && offs.size() < kMaxBfNerves; fwd += 4) {
+            if (ld<uint32_t>(g_main_base + off + fwd) == 0xf9400020u &&
+                (ld<uint32_t>(g_main_base + off + fwd + 4) & 0xfc000000u) == 0x14000000u) {
+                offs.push_back(off + fwd);
+            }
+        }
+        if (!offs.empty()) break;
+    }
+    return offs;
+}
+
 void hook_camera_director_execute(CPU& c) {
     const uint64_t cam_mgr = c.x[0];
     g_orig_camera_director_execute(c);
@@ -723,6 +883,10 @@ void hook_game_system_movement(CPU& c) {
         models_reset();
         g_last_scene = scene;
         g_last_ticked_kit = 0;
+        g_bf_cam = 0;
+        g_bf_cams_active.clear();
+        g_bf_pending_dyaw = 0.0f;
+        g_bf_pending_dpitch = 0.0f;
     }
 
     // Never run a draw-only frame on a newly created/entered scene before its first logic tick:
@@ -758,20 +922,33 @@ void hook_game_system_movement(CPU& c) {
                 log("sm3dw: analog_360=%d", want_360 ? 1 : 0);
             }
         }
-        if (kit) {
-            const uint64_t cam_dir = ld<uint64_t>(kit + 0x28);
-            const uint64_t poser = cam_dir ? ld<uint64_t>(cam_dir + 0x30) : 0;
-            const uint64_t name_ptr = poser ? ld<uint64_t>(poser + 8) : 0;
-            static uint64_t s_last_poser = 0;
-            if (poser && poser != s_last_poser) {
-                s_last_poser = poser;
-                const char* pname = name_ptr ? reinterpret_cast<const char*>(name_ptr) : "?";
-                log("sm3dw: active CameraPoser=%llx name=%s", (unsigned long long)poser, pname);
-            }
-        }
         const uint64_t t_m0 = plat::monotonic_ns();
         apply_camera_sensitivity();
+        if (!g_bf_cams_active.empty()) {
+            int dx = 0, dy = 0;
+            float sens = 1.0f;
+            if (plat::take_mouse_camera_delta(dx, dy, sens)) {
+                constexpr float kDegPerCount = 0.18f;
+                g_bf_pending_dyaw += -float(dx) * kDegPerCount * sens;
+                g_bf_pending_dpitch += float(dy) * kDegPerCount * sens;
+            }
+        } else if (kit) {
+            apply_direct_mouse_camera(kit);
+        }
+        g_bf_cams_calced.clear();
         g_orig_game_system_movement(c);
+        if (g_bf_pending_dyaw != 0.0f || g_bf_pending_dpitch != 0.0f) {
+            for (uint64_t b : g_bf_cams_active) {
+                bool seen = false;
+                for (uint64_t c_cam : g_bf_cams_calced) {
+                    if (c_cam == b) { seen = true; break; }
+                }
+                if (!seen) apply_bf_cam_deltas(b, g_bf_pending_dyaw, g_bf_pending_dpitch);
+            }
+        }
+        g_bf_cams_calced.clear();
+        g_bf_pending_dyaw = 0.0f;
+        g_bf_pending_dpitch = 0.0f;
         g_prof_move_ns += plat::monotonic_ns() - t_m0;
         if (kit) g_last_ticked_kit = kit;
         if (high_fps_interp_enabled() && kit) {
@@ -1187,7 +1364,7 @@ void install_high_fps_hooks() {
     }
     const bool ok4 = model_ok > 0;
     g_hooks_installed = ok1 && ok2 && ok3 && ok4;
-    plat::set_direct_mouse_camera(false);
+    plat::set_direct_mouse_camera(true);
     patch_camera_constants();
     if (g_main_base && g_off && g_off->wiiu_physics_bss) {
         st<uint8_t>(g_main_base + g_off->wiiu_physics_bss, overlay::wiiu_physics() ? 1u : 0u);
@@ -1196,9 +1373,19 @@ void install_high_fps_hooks() {
         install_hook(lm, g_off->player_actor_movement, &hook_player_actor_movement, g_orig_player_actor_movement);
     const bool ok_cd =
         install_hook(lm, g_off->camera_director_execute, &hook_camera_director_execute, g_orig_camera_director_execute);
-    log("sm3dw: high-fps hooks %s (v%s procFrame=%d ctrl=%d move=%d model=%d/%zu pm=%d cd=%d)",
+    const uint64_t bf_upd_off = find_bf_cam_update_off();
+    const bool ok_bf_upd = bf_upd_off && install_hook(lm, bf_upd_off, &hook_bf_cam_update, g_orig_bf_cam_update);
+    const uint64_t bf_calc_off = find_bf_cam_calc_off();
+    const bool ok_bf_calc = bf_calc_off && install_hook(lm, bf_calc_off, &hook_bf_cam_calc, g_orig_bf_cam_calc);
+    const std::vector<uint64_t> bf_nerves = find_bf_cam_nerve_offs();
+    int bf_ok = 0;
+    for (size_t i = 0; i < bf_nerves.size(); ++i) {
+        if (install_hook(lm, bf_nerves[i], kBfNerveHooks[i], g_orig_bf_nerves[i])) ++bf_ok;
+    }
+    log("sm3dw: high-fps hooks %s (v%s procFrame=%d ctrl=%d move=%d model=%d/%zu pm=%d cd=%d bf_cam=%d/%zu upd=%d@0x%llx calc=%d@0x%llx)",
         g_hooks_installed ? "installed" : "FAILED", g_off->version, ok1 ? 1 : 0, ok2 ? 1 : 0, ok3 ? 1 : 0,
-        model_ok, std::size(g_off->model_drawer_draws), ok_pi ? 1 : 0, ok_cd ? 1 : 0);
+        model_ok, std::size(g_off->model_drawer_draws), ok_pi ? 1 : 0, ok_cd ? 1 : 0, bf_ok, bf_nerves.size(),
+        ok_bf_upd ? 1 : 0, (unsigned long long)bf_upd_off, ok_bf_calc ? 1 : 0, (unsigned long long)bf_calc_off);
 }
 
 }  // namespace

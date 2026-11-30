@@ -595,6 +595,8 @@ static void save_pc_settings() {
          << "\nwiiu_physics=" << g_pc_settings.wiiu_physics
          << "\ncamera_sensitivity=" << g_pc_settings.camera_sensitivity
          << "\nfov_scale=" << g_pc_settings.fov_scale
+         << "\nmouse_camera=" << g_pc_settings.mouse_camera
+         << "\nmouse_sensitivity=" << g_pc_settings.mouse_sensitivity
          << "\nanalog_360=" << g_pc_settings.analog_360
          << "\ndiscord_rpc=" << g_pc_settings.discord_rpc
          << "\ncontroller_preset=" << g_pc_settings.controller_preset
@@ -691,6 +693,10 @@ static bool parse_pc_settings_file(const std::filesystem::path& ini_path, PcMenu
             state.camera_sensitivity = std::clamp(value, 25, 300);
         else if (std::sscanf(line.c_str(), "fov_scale=%d", &value) == 1)
             state.fov_scale = std::clamp(value, 80, 150);
+        else if (std::sscanf(line.c_str(), "mouse_camera=%d", &value) == 1)
+            state.mouse_camera = value != 0;
+        else if (std::sscanf(line.c_str(), "mouse_sensitivity=%d", &value) == 1)
+            state.mouse_sensitivity = std::clamp(value, 10, 500);
         else if (std::sscanf(line.c_str(), "analog_360=%d", &value) == 1) state.analog_360 = value != 0;
         else if (std::sscanf(line.c_str(), "discord_rpc=%d", &value) == 1) state.discord_rpc = value != 0;
         else if (std::sscanf(line.c_str(), "keyboard_separate=%d", &value) == 1) state.keyboard_separate = value != 0;
@@ -1452,6 +1458,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
                     ClientToScreen(h, &pt);
                     SetCursorPos(pt.x, pt.y);
                 }
+                break;
             }
             g_mouse_left_down.store(true, std::memory_order_relaxed);
             break;
@@ -1462,6 +1469,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             if (mouse_camera_can_toggle()) {
                 const bool paused = !g_mouse_camera_paused.load(std::memory_order_relaxed);
                 g_mouse_camera_paused.store(paused, std::memory_order_relaxed);
+                g_mouse_left_down.store(false, std::memory_order_relaxed);
                 g_mouse_cam_dx.store(0, std::memory_order_relaxed);
                 g_mouse_cam_dy.store(0, std::memory_order_relaxed);
                 g_mouse_has_pos.store(false, std::memory_order_relaxed);
