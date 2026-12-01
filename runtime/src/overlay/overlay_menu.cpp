@@ -2636,27 +2636,108 @@ void debug_tab(MenuContext& c) {
 }
 
 void cheats_tab(MenuContext& c) {
+    struct CheatsLabels {
+        const char* sec_cheats;
+        const char* inf_time_label;
+        const char* inf_time_desc;
+        const char* lives_999_label;
+        const char* lives_999_desc;
+    };
+    static constexpr CheatsLabels kCheatsLabels[13] = {
+        // 0: English
+        {"Cheats",
+         "Inf time",
+         "Freezes the level timer so time never runs out.",
+         "999 lives",
+         "Locks player lives at 999 and prevents losing lives."},
+        // 1: Italiano
+        {"Trucchi",
+         "Tempo infinito",
+         "Blocca il timer del livello in modo che il tempo non scada mai.",
+         "999 vite",
+         "Imposta le vite a 999 ed evita di perderle quando muori."},
+        // 2: Deutsch
+        {"Cheats",
+         "Unendliche Zeit",
+         "Friert den Level-Timer ein, sodass die Zeit nie abläuft.",
+         "999 Leben",
+         "Legt die Leben auf 999 fest und verhindert den Verlust von Leben."},
+        // 3: Français
+        {"Codes",
+         "Temps infini",
+         "Fige le chronomètre du niveau afin que le temps ne s'écoule jamais.",
+         "999 vies",
+         "Verrouille les vies du joueur à 999 et empêche d'en perdre."},
+        // 4: Español
+        {"Trucos",
+         "Tiempo infinito",
+         "Congela el temporizador del nivel para que el tiempo nunca se agote.",
+         "999 vidas",
+         "Fija las vidas del jugador en 999 y evita perder vidas."},
+        // 5: 한국어
+        {"치트",
+         "무한 시간",
+         "스테이지 타이머를 멈춰 시간이 줄어들지 않게 합니다.",
+         "목숨 999개",
+         "플레이어 목숨을 999개로 고정하고 줄어들지 않게 합니다."},
+        // 6: 日本語
+        {"チート",
+         "時間無限",
+         "コースのタイマーを止めて時間切れにならないようにします。",
+         "残機999",
+         "プレイヤーの残機を999に固定し、減らないようにします。"},
+        // 7: العربية
+        {"رموز الغش",
+         "وقت لا نهائي",
+         "يجمّد مؤقت المرحلة حتى لا ينفد الوقت أبداً.",
+         "999 حياة",
+         "يثبّت عدد أرواح اللاعب عند 999 ويمنع فقدانها."},
+        // 8: Русский
+        {"Читы",
+         "Бесконечное время",
+         "Замораживает таймер уровня, чтобы время никогда не заканчивалось.",
+         "999 жизней",
+         "Фиксирует количество жизней на 999 и не даёт их терять."},
+        // 9: Türkçe
+        {"Hileler",
+         "Sınırsız süre",
+         "Sürenin hiç bitmemesi için bölüm zamanlayıcısını dondurur.",
+         "999 can",
+         "Oyuncu canını 999'a sabitler ve can kaybetmeyi önler."},
+        // 10: Nederlands
+        {"Cheats",
+         "Oneindige tijd",
+         "Bevriest de leveltimer zodat de tijd nooit opraakt.",
+         "999 levens",
+         "Zet de levens op 999 en voorkomt dat je levens verliest."},
+        // 11: 简体中文
+        {"作弊",
+         "无限时间",
+         "冻结关卡计时器，使时间永不耗尽。",
+         "999 条生命",
+         "将玩家生命锁定为 999 且不会减少。"},
+        // 12: 繁體中文
+        {"作弊",
+         "無限時間",
+         "凍結關卡計時器，使時間永不耗盡。",
+         "999 條生命",
+         "將玩家生命鎖定為 999 且不會減少。"},
+    };
     Settings& s = c.settings;
     const int lang = std::clamp(s.language, 0, 12);
-    const bool it = (lang == 1);
+    const CheatsLabels& cl = kCheatsLabels[lang];
     const bool online_on = nextendo::status().enabled;
     rows::begin("cheats", c.height);
-    rows::section(it ? "Trucchi" : "Cheats");
+    rows::section(cl.sec_cheats);
     if (online_on) rows::disable_next();
     bool inf_time = online_on ? false : s.cheat_inf_time;
-    if (rows::toggle(it ? "Tempo infinito" : "Inf time", &inf_time, false,
-                     it ? "Blocca il timer del livello in modo che il tempo non scada mai."
-                        : "Freezes the level timer so time never runs out.") &&
-        !online_on) {
+    if (rows::toggle(cl.inf_time_label, &inf_time, false, cl.inf_time_desc) && !online_on) {
         s.cheat_inf_time = inf_time;
         settings_changed(true);
     }
     if (online_on) rows::disable_next();
     bool lives_999 = online_on ? false : s.cheat_999_lives;
-    if (rows::toggle(it ? "999 vite" : "999 lives", &lives_999, false,
-                     it ? "Imposta le vite a 999 ed evita di perderle quando muori."
-                        : "Locks player lives at 999 and prevents losing lives.") &&
-        !online_on) {
+    if (rows::toggle(cl.lives_999_label, &lives_999, false, cl.lives_999_desc) && !online_on) {
         s.cheat_999_lives = lives_999;
         settings_changed(true);
     }
