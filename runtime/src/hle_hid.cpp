@@ -26,6 +26,7 @@ namespace {
 using namespace plat;
 
 constexpr uint32_t kStyleFullKey = 1u << 0;
+std::atomic<uint32_t> g_supported_style_set{kStyleFullKey};
 uint64_t g_sampling = 0;
 std::atomic<uint64_t> g_last_buttons{0};  // hid_buttons()
 
@@ -191,6 +192,9 @@ void GetKeyboardState(CPU& c) {
 
 void zero(CPU& c) { c.x[0] = 0; }
 void one(CPU& c) { c.x[0] = 1; }
+
+void SetSupportedNpadStyleSet(CPU& c) { g_supported_style_set.store(uint32_t(c.x[0]) ? uint32_t(c.x[0]) : kStyleFullKey, std::memory_order_relaxed); c.x[0] = 0; }
+void GetSupportedNpadStyleSet(CPU& c) { c.x[0] = g_supported_style_set.load(std::memory_order_relaxed); }
 
 void GetNpadStyleSet(CPU& c) {
     static int logged = 0;
@@ -478,7 +482,8 @@ void noop(CPU& c) { c.x[0] = 0; }
 uint64_t hid_buttons() { return g_last_buttons.load(std::memory_order_relaxed); }
 
 NX_HLE("_ZN2nn3hid14InitializeNpadEv", noop);
-NX_HLE("_ZN2nn3hid24SetSupportedNpadStyleSetENS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE", noop);
+NX_HLE("_ZN2nn3hid24SetSupportedNpadStyleSetENS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE", SetSupportedNpadStyleSet);
+NX_HLE("_ZN2nn3hid24GetSupportedNpadStyleSetEv", GetSupportedNpadStyleSet);
 NX_HLE("_ZN2nn3hid18SetNpadJoyHoldTypeENS0_15NpadJoyHoldTypeE", noop);
 NX_HLE("_ZN2nn3hid22SetSupportedNpadIdTypeEPKjm", noop);
 NX_HLE("_ZN2nn3hid27BindNpadStyleSetUpdateEventERKjPNS_2os15SystemEventTypeENS3_14EventClearModeE", BindNpadStyleSetUpdateEvent);

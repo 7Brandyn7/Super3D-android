@@ -583,6 +583,16 @@ struct SslConnectionState {
             out_res = kSslInvalidState;
             return -1;
         }
+        if (io_mode == 2 && ossl.SSL_pending(ssl) == 0) {
+            const int sock = native_sock();
+            if (sock >= 0) {
+                pollfd pfd{sock, POLLIN, 0};
+                if (::poll(&pfd, 1, 0) == 0) {
+                    out_res = kSslWouldBlock;
+                    return -1;
+                }
+            }
+        }
         const int n = peek ? ossl.SSL_peek(ssl, out, int(cap)) : ossl.SSL_read(ssl, out, int(cap));
         if (n > 0) return n;
         const int err = ossl.SSL_get_error(ssl, n);

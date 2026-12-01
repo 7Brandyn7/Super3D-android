@@ -230,7 +230,7 @@ def recomplauncher_json(version):
     lib_name = f"{GAME.lower()}_game.dll" if WIN else f"lib{GAME.lower()}_game.so"
     if WIN:
         prepare_program = ["game-build/python/python.exe"]
-        prepare_args = ["-u", "game-build/setup_game.py", "setup", "--exefs", "{input:game}/exefs",
+        prepare_args = ["-u", "{install}/game-build/setup_game.py", "setup", "--exefs", "{input:game}/exefs",
                         "--romfs", "{input:game}/romfs", "--data-root", "{install}/data"]
         start_program = [exe]
     else:
@@ -266,6 +266,7 @@ def recomplauncher_json(version):
                             "anisotropy": "0", "aspect_ratio": "0", "mouse_camera": "0",
                             "mouse_sensitivity": "100", "camera_sensitivity": "100", "fov_scale": "100",
                             "wiiu_physics": "0", "analog_360": "0",
+                            "cheat_inf_time": "0", "cheat_999_lives": "0", "shadow_scale": "1",
                             "game_language": "0", "game_language_version": "2"}}],
         "groups": [{"id": "Cheats"}, {"id": "Advanced", "advanced": True}],
         "settings": [
@@ -350,10 +351,27 @@ def recomplauncher_json(version):
              "help": "Adjusts the 3D camera field of view in both 3D World and Bowser's Fury.",
              "choices": [{"label": f"{s}%", "set": {"fov_scale": str(s)}} for s in (90, 100, 110, 120, 130, 140, 150)],
              "defaults": {"fov_scale": "100"}},
+            {"id": "shadow_scale", "label": "Shadow resolution",
+             "help": "Scales shadow map resolution (1x is original).",
+             "choices": [{"label": "1x (Original)", "set": {"shadow_scale": "1"}},
+                         {"label": "2x", "set": {"shadow_scale": "2"}},
+                         {"label": "4x", "set": {"shadow_scale": "4"}}],
+             "defaults": {"shadow_scale": "1"}},
+            {"id": "cheat_inf_time", "label": "Inf time", "group": "Cheats",
+             "help": "Freezes the level timer so time never runs out.",
+             "choices": [{"label": "Off", "set": {"cheat_inf_time": "0"}},
+                         {"label": "On", "set": {"cheat_inf_time": "1"}}],
+             "defaults": {"cheat_inf_time": "0"}},
+            {"id": "cheat_999_lives", "label": "999 lives", "group": "Cheats",
+             "help": "Locks player lives at 999 and prevents losing lives.",
+             "choices": [{"label": "Off", "set": {"cheat_999_lives": "0"}},
+                         {"label": "On", "set": {"cheat_999_lives": "1"}}],
+             "defaults": {"cheat_999_lives": "0"}},
         ],
         "saves": ["{install}/data/user/save"],
-        "folders": {"logs": [{"path": "{install}/data"}]},
-        "actions": [{"id": "open_logs", "label": "Open log folder", "open": "logs"}],
+        "folders": {"logs": [{"path": "{install}/data"}], "mods": [{"path": "{install}/data/mods"}]},
+        "actions": [{"id": "open_logs", "label": "Open log folder", "open": "logs"},
+                    {"id": "open_mods", "label": "Open mods folder", "open": "mods"}],
         "looks": {"allowed": True, "graphics": "vulkan"},
         "system": {"windows": {"version": "10", "graphics": {"vulkan": "1.2"}}},
         "exit_codes": {"0": "ok", "1": "Super3D stopped with an error: its log is data/nx.log"},
