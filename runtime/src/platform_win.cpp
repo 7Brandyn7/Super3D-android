@@ -2106,6 +2106,48 @@ static void update_joycons_locked(const std::array<RawPad, kMaxDevices>& raw, ui
     }
 }
 
+static void apply_controller_input(size_t slot, const ControllerInput& in, PadState& out) {
+    if (slot == 0) {
+        for (size_t k = 0; k < kPcControlCount; ++k) {
+            if (pc_menu_open() && in.down[k] && !g_previous_controller_state[k]) pc_menu_capture_controller_button(int(k));
+            g_previous_controller_state[k] = in.down[k];
+        }
+    }
+    for (size_t action = 0; action < kPcControlCount; ++action) {
+        const int bind = g_device_bindings[slot][action].load();
+        if (bind >= 0 && bind < int(kPcControlCount) && in.down[bind]) out.buttons |= kPadActionBits[action];
+    }
+    out.lx = in.lx, out.ly = in.ly;
+    out.rx = in.rx, out.ry = in.ry;
+}
+
+static std::array<int, 4> g_xinput_slot_user{{-1, -1, -1, -1}};  // under g_gamepad_lock
+
+static bool read_xinput_controller(DWORD user, size_t slot, ControllerInput& c) {
+    XINPUT_STATE xs{};
+    if (XInputGetState(user, &xs) != ERROR_SUCCESS) return false;
+    const WORD w = xs.Gamepad.wButtons;
+    c.down[PcSouth] = (w & XINPUT_GAMEPAD_A) != 0;
+    c.down[PcEast] = (w & XINPUT_GAMEPAD_B) != 0;
+    c.down[PcWest] = (w & XINPUT_GAMEPAD_X) != 0;
+    c.down[PcNorth] = (w & XINPUT_GAMEPAD_Y) != 0;
+    c.down[PcShoulderL] = (w & XINPUT_GAMEPAD_LEFT_SHOULDER) != 0;
+    c.down[PcShoulderR] = (w & XINPUT_GAMEPAD_RIGHT_SHOULDER) != 0;
+    c.down[PcTriggerL] = xs.Gamepad.bLeftTrigger > 95;
+    c.down[PcTriggerR] = xs.Gamepad.bRightTrigger > 95;
+    c.down[PcStart] = (w & XINPUT_GAMEPAD_START) != 0;
+    c.down[PcBack] = (w & XINPUT_GAMEPAD_BACK) != 0;
+    c.down[PcStickL] = (w & XINPUT_GAMEPAD_LEFT_THUMB) != 0;
+    c.down[PcStickR] = (w & XINPUT_GAMEPAD_RIGHT_THUMB) != 0;
+    c.down[PcLeft] = (w & XINPUT_GAMEPAD_DPAD_LEFT) != 0;
+    c.down[PcUp] = (w & XINPUT_GAMEPAD_DPAD_UP) != 0;
+    c.down[PcRight] = (w & XINPUT_GAMEPAD_DPAD_RIGHT) != 0;
+    c.down[PcDown] = (w & XINPUT_GAMEPAD_DPAD_DOWN) != 0;
+    stick_pair(xs.Gamepad.sThumbLX, xs.Gamepad.sThumbLY, slot, false, c.lx, c.ly);
+    stick_pair(xs.Gamepad.sThumbRX, xs.Gamepad.sThumbRY, slot, true, c.rx, c.ry);
+    return true;
+}
+
 static PlayerInputs sample_players_uncached() {
     PlayerInputs result;
     std::array<PadState, 4> physical{};
@@ -2118,9 +2160,19 @@ static PlayerInputs sample_players_uncached() {
         for (size_t slot = 0; slot < 4; ++slot) {
             const uint64_t req = g_pending_rumble[slot].exchange(0, std::memory_order_acq_rel);
             if (!(req >> 32)) continue;
-            for (int dev : g_slot_members[slot].device)
-                if (dev >= 0 && g_gamepads[size_t(dev)] && !dualsense::owns(SDL_GetGamepadID(g_gamepads[size_t(dev)])))
-                    SDL_RumbleGamepad(g_gamepads[size_t(dev)], Uint16((req >> 16) & 0xFFFFu), Uint16(req & 0xFFFFu), 250);
+            const uint16_t low_u16 = Uint16((req >> 16) & 0xFFFFu);
+            const uint16_t high_u16 = Uint16(req & 0xFFFFu);
+            bool sent_sdl = false;
+            for (int dev : g_slot_members[slot].device) {
+                if (dev >= 0 && g_gamepads[size_t(dev)] && !dualsense::owns(SDL_GetGamepadID(g_gamepads[size_t(dev)]))) {
+                    SDL_RumbleGamepad(g_gamepads[size_t(dev)], low_u16, high_u16, 250);
+                    sent_sdl = true;
+                }
+            }
+            if (!sent_sdl && g_xinput_slot_user[slot] >= 0) {
+                XINPUT_VIBRATION vib{low_u16, high_u16};
+                XInputSetState(DWORD(g_xinput_slot_user[slot]), &vib);
+            }
         }
         std::array<RawPad, kMaxDevices> raw{};
         for (size_t i = 0; i < kMaxDevices; ++i)
@@ -2170,20 +2222,35 @@ static PlayerInputs sample_players_uncached() {
                 }
             }
             present[slot] = true;
-            if (slot == 0) {
-                for (size_t k = 0; k < kPcControlCount; ++k) {
-                    if (pc_menu_open() && in.down[k] && !g_previous_controller_state[k]) pc_menu_capture_controller_button(int(k));
-                    g_previous_controller_state[k] = in.down[k];
-                }
-            }
-            for (size_t action = 0; action < kPcControlCount; ++action) {
-                const int bind = g_device_bindings[slot][action].load();
-                if (bind >= 0 && bind < int(kPcControlCount) && in.down[bind]) physical[slot].buttons |= kPadActionBits[action];
-            }
-            physical[slot].lx = in.lx, physical[slot].ly = in.ly;
-            physical[slot].rx = in.rx, physical[slot].ry = in.ry;
+            g_xinput_slot_user[slot] = -1;
+            apply_controller_input(slot, in, physical[slot]);
             ++slot;
         }
+        // Fallback: if SDL did not enumerate any gamepad (e.g. virtual XInput devices like Sunshine/Moonlight
+        // ViGEmBus when SDL backend misses hotplug), poll XInput slots 0..3 directly.
+        static std::array<bool, 4> xinput_logged{};
+        if (slot == 0) {
+            for (DWORD u = 0; u < 4 && slot < 4; ++u) {
+                ControllerInput in;
+                if (!read_xinput_controller(u, slot, in)) {
+                    xinput_logged[u] = false;
+                    continue;
+                }
+                if (!xinput_logged[u]) {
+                    xinput_logged[u] = true;
+                    log("hid: XInput fallback slot %zu connected (XInput user %lu)", slot, (unsigned long)u);
+                }
+                present[slot] = true;
+                g_xinput_slot_user[slot] = int(u);
+                result.names[slot] = "XInput Controller #" + std::to_string(u + 1);
+                result.styles[slot] = 2;
+                apply_controller_input(slot, in, physical[slot]);
+                ++slot;
+            }
+        } else {
+            xinput_logged.fill(false);
+        }
+        for (size_t s = slot; s < 4; ++s) g_xinput_slot_user[s] = -1;
         g_slot_members = members;
     }
     PadState keyboard{};
@@ -2282,6 +2349,11 @@ static void ensure_input_poller() {
             set_thread_name("win-input");
             CoInitializeEx(nullptr, COINIT_MULTITHREADED);
             SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+            // Prefer XInput + HIDAPI directly on Windows: WGI and RawInput on a non-video background thread
+            // can miss or fail to read virtual Xbox 360 controllers such as Sunshine/Moonlight (ViGEmBus).
+            SDL_SetHint(SDL_HINT_JOYSTICK_WGI, "0");
+            SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "0");
+            SDL_SetHint(SDL_HINT_XINPUT_ENABLED, "1");
             // Joy-Cons one by one and upright: the Joy-Con manager pairs them or turns them sideways (above)
             SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_COMBINE_JOY_CONS, "0");
             SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_VERTICAL_JOY_CONS, "1");
