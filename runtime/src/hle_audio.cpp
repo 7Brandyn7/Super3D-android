@@ -39,8 +39,7 @@ Out g_out;
 void release(void* ctx) {
     std::lock_guard lk(g_out.lock);
     g_out.released.push_back(reinterpret_cast<uint64_t>(ctx));
-    g_out.event->signaled = true;
-    notify_all();
+    signal_event(*g_out.event);
     g_out.cv.notify_all();
 }
 
@@ -173,7 +172,7 @@ void GetReleasedAudioOutBuffer(CPU& c) {
     }
     c.x[0] = g_out.released.front();
     g_out.released.pop_front();
-    if (g_out.released.empty()) g_out.event->signaled = false;
+    if (g_out.released.empty()) clear_event(*g_out.event);
 }
 
 void ListAudioIns(CPU& c) { c.x[0] = 0; }
@@ -516,8 +515,7 @@ void audio_render_thread(CPU& c) {
         if (++frames % 2000 == 0)
             log("audio: %llu frames rendered, %.1f us each, last result %llx", (unsigned long long)frames,
                 double(busy_ns) / 1000.0 / 2000.0, (unsigned long long)last_rc), busy_ns = 0;
-        g_audio_frame->signaled = true;
-        notify_all();
+        signal_event(*g_audio_frame);
     }
 }
 

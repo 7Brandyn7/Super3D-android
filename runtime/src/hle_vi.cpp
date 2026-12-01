@@ -85,8 +85,7 @@ void vsync_thread() {
             int64_t wait = int64_t(next - plat::monotonic_ns());
             if (wait > 0) plat::sleep_ns(wait);
         }
-        g_vsync->signaled = true;
-        notify_all();
+        signal_event(*g_vsync);
         {
             std::lock_guard lk(g_tick_m);
             g_ticks++;
@@ -118,8 +117,7 @@ void GetDisplayVsyncEvent(CPU& c) {  // (os::SystemEventType*, Display*)
 
 void signal_vsync_from_present() {
     g_last_present_vsync_ns.store(plat::monotonic_ns(), std::memory_order_relaxed);
-    g_vsync->signaled = true;
-    notify_all();
+    signal_event(*g_vsync);
     {
         std::lock_guard lk(g_tick_m);
         g_ticks++;

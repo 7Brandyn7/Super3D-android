@@ -23,7 +23,6 @@ namespace nx {
 namespace kstate {  // kernel_state.h
 
 std::recursive_mutex g_k;
-std::vector<KThread*> g_sync_waiters;
 std::unordered_map<uint32_t, std::shared_ptr<KObject>> g_handles;
 uint32_t g_next_handle = 0x10000;
 std::atomic<uint64_t> g_next_thread_id{0x50};
@@ -61,12 +60,38 @@ void handle_close(uint32_t h) {
     g_handles.erase(h);
 }
 
-// A waitable object changed (event signalled, thread exited...): wake the threads waiting on objects, only them.
-// Mutex, condition variable and address waiters are woken one by one (wake()): one global condition variable woke
-// every waiting thread of the process on each signal (the engine's job system broadcasts all the time).
-void notify_all() {
+namespace {
+struct SyncWait {
+    KThread& thread;
+    const std::vector<std::shared_ptr<KObject>>& objects;
+};
+// Registrations and the objects they reference stay alive under the kernel lock.
+std::vector<const SyncWait*> g_sync_waiters;
+
+void notify_thread_exit(const KThread& thread) {
+    for (const SyncWait* wait : g_sync_waiters) {
+        if (std::any_of(wait->objects.begin(), wait->objects.end(),
+                        [&](const auto& object) { return object.get() == &thread; }))
+            wait->thread.cv.notify_one();
+    }
+}
+}  // namespace
+
+void signal_event(EventState& event) {
     std::lock_guard lk(g_k);
-    for (KThread* t : g_sync_waiters) t->cv.notify_one();
+    event.signaled = true;
+    for (const SyncWait* wait : g_sync_waiters) {
+        // Both handles returned by CreateEvent refer to the same event state.
+        if (std::any_of(wait->objects.begin(), wait->objects.end(),
+                        [&](const auto& object) { return object->event_state() == &event; })) {
+            wait->thread.cv.notify_one();
+        }
+    }
+}
+
+void clear_event(EventState& event) {
+    std::lock_guard lk(g_k);
+    event.signaled = false;
 }
 
 KThread* self_thread() { return t_self; }
@@ -366,14 +391,15 @@ static uint32_t svc_wait_synchronization(CPU& c, uint64_t handles, int32_t count
     KThread* self = t_self;
     self->wait_handles.clear();
     for (int i = 0; i < count; i++) self->wait_handles.push_back(ld<uint32_t>(handles + 4 * i));
-    g_sync_waiters.push_back(self);
+    const SyncWait wait{*self, objs};
+    g_sync_waiters.push_back(&wait);
     struct Leave {
-        KThread* t;
+        const SyncWait& wait;
         ~Leave() {
-            remove(g_sync_waiters, t);
-            t->wait_handles.clear();
+            std::erase(g_sync_waiters, &wait);
+            wait.thread.wait_handles.clear();
         }
-    } leave{self};
+    } leave{wait};
     for (;;) {
         int i = ready();
         if (i >= 0) {
@@ -406,7 +432,7 @@ static void thread_main(void* p) {
     // Returning from the entry point is like svcExitThread.
     std::lock_guard lk(g_k);
     t->exited = true;
-    notify_all();
+    notify_thread_exit(*t);
 }
 
 static std::shared_ptr<KThread> new_thread(uint64_t entry, uint64_t arg, uint64_t sp, int prio, int core) {
@@ -533,7 +559,7 @@ void svc(CPU& c, uint32_t imm, uint64_t pc) {
                 // macOS, so a lock_guard alive across it kept the kernel locked for good (Wonder, ~frame 50).
                 std::lock_guard lk(g_k);
                 t_self->exited = true;
-                notify_all();
+                notify_thread_exit(*t_self);
             }
             plat::exit_thread();
         }
@@ -585,9 +611,7 @@ void svc(CPU& c, uint32_t imm, uint64_t pc) {
                 rc = 0xE401;
                 break;
             }
-            std::lock_guard lk(g_k);
-            e->state->signaled = true;
-            notify_all();
+            signal_event(*e->state);
             break;
         }
         case 0x12:    // ClearEvent(handle)
@@ -629,8 +653,10 @@ void svc(CPU& c, uint32_t imm, uint64_t pc) {
         case 0x19: {  // CancelSynchronization(thread handle)
             auto t = std::dynamic_pointer_cast<KThread>(handle_get(uint32_t(c.x[0])));
             std::lock_guard lk(g_k);
-            if (t) t->cancel = true;
-            notify_all();
+            if (t) {
+                t->cancel = true;
+                t->cv.notify_one();
+            }
             break;
         }
         case 0x1A:

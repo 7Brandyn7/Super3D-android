@@ -10,10 +10,13 @@
 
 namespace nx {
 
+struct EventState;
+
 struct KObject {
     virtual ~KObject() = default;
     virtual bool signaled() const { return false; }
     virtual void consume() {}
+    virtual const EventState* event_state() const { return nullptr; }
 };
 
 struct KThread : KObject {
@@ -47,6 +50,7 @@ struct EventState {
 struct KEvent : KObject {
     std::shared_ptr<EventState> state;
     bool signaled() const override { return state->signaled; }
+    const EventState* event_state() const override { return state.get(); }
 };
 
 struct KSharedMemory : KObject {
@@ -62,7 +66,8 @@ struct KTransferMemory : KObject {
 uint32_t handle_add(std::shared_ptr<KObject> o);
 std::shared_ptr<KObject> handle_get(uint32_t h);
 void handle_close(uint32_t h);
-void notify_all();
+void signal_event(EventState& event);
+void clear_event(EventState& event);
 KThread* self_thread();
 void backtrace(CPU& c);
 uint64_t heap_size();  // svcSetHeapSize's current size

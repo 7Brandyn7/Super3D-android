@@ -472,12 +472,18 @@ else()
         # DirectX 2010 redistributable, missing on a clean Windows); 1.4 ships with Windows 8 and later.
         target_link_libraries(${NX_GAME} PRIVATE ${NX_GAME_MODULES} xinput1_4 xaudio2_9 ole32 psapi shell32 uuid winhttp ws2_32 secur32 crypt32 bcrypt)
         if(NX_GAME_LIBRARY)
-            # The C++ runtime shared with the game code library (one copy: LongJmp is thrown here and caught there),
-            # so libc++.dll and libunwind.dll go next to the program. The UCRT stays a system DLL.
+            # The game code library shares the C++ runtime with the host for LongJmp exceptions.
             get_filename_component(NX_MINGW_BIN "${CMAKE_CXX_COMPILER}" DIRECTORY)
+            if(EXISTS "${NX_MINGW_BIN}/libc++.dll")
+                set(NX_MINGW_RUNTIME libc++.dll libunwind.dll)
+            else()
+                # MSYS2 UCRT64 Clang links against the GNU C++ runtime.
+                set(NX_MINGW_RUNTIME libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll)
+            endif()
+            list(TRANSFORM NX_MINGW_RUNTIME PREPEND "${NX_MINGW_BIN}/")
             add_custom_command(TARGET ${NX_GAME} POST_BUILD
-                COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${NX_MINGW_BIN}/libc++.dll" "${NX_MINGW_BIN}/libunwind.dll"
-                        "$<TARGET_FILE_DIR:${NX_GAME}>")
+                COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${NX_MINGW_RUNTIME} "$<TARGET_FILE_DIR:${NX_GAME}>"
+                VERBATIM)
         else()
             # libc++ and libunwind linked in: without it wonder.exe needs libc++.dll and libunwind.dll next to it, which
             # nothing copies there (the portable pack copies the MSVC runtime). The UCRT stays a system DLL.
