@@ -418,7 +418,7 @@ uint64_t pace_present(int interval) {
         const char* value = std::getenv("NX_FPS_LIMIT");
         if (!value || !*value) return 0;
         const int fps = std::atoi(value);
-        return fps == 90 || fps == 120 || fps == 144 || fps == 240 ? fps : 0;
+        return fps == 72 || fps == 80 || fps == 90 || fps == 120 || fps == 144 || fps == 240 ? fps : 0;
     }();
     static uint64_t custom_next = 0;
     static int prev_fps = 0;
@@ -581,7 +581,8 @@ int held_frame_cap() {
 }
 
 void set_frame_cap(int fps) {
-    const int cap = fps == 30 || fps == 60 || fps == 90 || fps == 120 || fps == 144 || fps == 240 ? fps : 60;
+    const int cap =
+        fps == 30 || fps == 60 || fps == 72 || fps == 80 || fps == 90 || fps == 120 || fps == 144 || fps == 240 ? fps : 60;
     g_frame_cap.store(cap, std::memory_order_relaxed);
 }
 

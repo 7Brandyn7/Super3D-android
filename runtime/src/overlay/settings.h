@@ -74,7 +74,7 @@ struct Settings {
     bool cheat_999_lives = false;  // lock player lives at 999
     bool cheat_disable_dof = false;  // skip depth-of-field composite pass
     int vsync = 1;             // 0 On (FIFO), 1 Fast (MAILBOX, else IMMEDIATE: the default), 2 Adaptive (FIFO_RELAXED), 3 Off
-    int frame_cap = 60;        // 30, 60, 90, 120, 144, or 240 FPS
+    int frame_cap = 60;        // 30, 60, 72, 80, 90, 120, 144, or 240 FPS
     int hdr = 0;               // 1: HDR output (scRGB swapchain, applies after a restart; docs/HDR.md)
     int hdr_peak = 1000;       // display peak brightness in nits (live)
     int hdr_paper_white = 203; // SDR white (UI, diffuse white) in nits (live)

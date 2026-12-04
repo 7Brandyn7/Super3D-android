@@ -104,7 +104,7 @@ bool load_settings(const std::string& path, Settings& s) {
         else if (std::sscanf(l, "cheat_disable_dof=%d", &v) == 1) s.cheat_disable_dof = v != 0;
         else if (std::sscanf(l, "vsync=%d", &v) == 1) s.vsync = std::clamp(v, 0, 3);
         else if (std::sscanf(l, "frame_cap=%d", &v) == 1)
-            s.frame_cap = v == 30 || v == 60 || v == 90 || v == 120 || v == 144 || v == 240 ? v : 60;
+            s.frame_cap = v == 30 || v == 60 || v == 72 || v == 80 || v == 90 || v == 120 || v == 144 || v == 240 ? v : 60;
         else if (std::sscanf(l, "hdr=%d", &v) == 1) s.hdr = v != 0;
         else if (std::sscanf(l, "hdr_peak=%d", &v) == 1) s.hdr_peak = std::clamp(v, 400, 10000);
         else if (std::sscanf(l, "hdr_paper_white=%d", &v) == 1) s.hdr_paper_white = std::clamp(v, 80, 500);
