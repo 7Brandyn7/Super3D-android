@@ -411,11 +411,14 @@ inline bool remap_font_data_szs(const std::vector<uint8_t>& szs_in, int style,
         const size_t name_off = sfnt_off + size_t(attr & 0xFFFFu) * 4u;
         if (name_off >= sarc.size()) continue;
         const char* name = reinterpret_cast<const char*>(sarc.data() + name_off);
-        if (std::strcmp(name, "nintendo_NTLG_DB_002_Switch_50px.bffnt") == 0 &&
+        const size_t nlen = std::strlen(name);
+        static constexpr const char kPrefix[] = "nintendo_NTLG_DB_002_Switch_50px";
+        static constexpr size_t kPrefixLen = sizeof(kPrefix) - 1;
+        if (nlen >= kPrefixLen + 6 && std::memcmp(name, kPrefix, kPrefixLen) == 0 &&
+            std::memcmp(name + nlen - 6, ".bffnt", 6) == 0 &&
             size_t(data_off) + size_t(end) <= sarc.size() && end > start) {
-            patched = detail::patch_bffnt_buttons(sarc.data() + data_off + start, size_t(end - start), style,
-                                                  action_to_physical);
-            break;
+            patched |= detail::patch_bffnt_buttons(sarc.data() + data_off + start, size_t(end - start), style,
+                                                   action_to_physical);
         }
     }
     if (!patched) return false;
