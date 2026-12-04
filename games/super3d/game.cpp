@@ -145,6 +145,7 @@ Fn g_fn_proj_update = nullptr;
 
 bool g_hooks_installed = false;
 bool g_run_calc = true;
+int g_ticks_this_frame = 1;
 float g_alpha = 1.0f;
 uint32_t g_logic_tick = 1;
 uint64_t g_last_scene = 0;
@@ -501,12 +502,47 @@ void hook_proc_frame(CPU& c) {
         }
         g_run_calc = true;
         g_alpha = 1.0f;
-        g_prev_ns = now;
-        g_accum_ns = 0;
+        int ticks = 1;
+        if (nvn::frame_cap() < 60) {
+            if (!g_prev_ns) {
+                g_prev_ns = now;
+                g_accum_ns = 0;
+            } else {
+                uint64_t dt = now > g_prev_ns ? now - g_prev_ns : 0;
+                g_prev_ns = now;
+                if (dt > 100'000'000ull) dt = 2 * kTickNs;
+                g_accum_ns += dt;
+                ticks = 0;
+                while (g_accum_ns >= kTickNs && ticks < 2) {
+                    g_accum_ns -= kTickNs;
+                    ++ticks;
+                }
+                if (ticks == 0) {
+                    ticks = 1;
+                    g_accum_ns = 0;
+                }
+                if (g_accum_ns >= kTickNs) g_accum_ns = kTickNs - 1;
+            }
+        } else {
+            g_prev_ns = now;
+            g_accum_ns = 0;
+        }
+        g_ticks_this_frame = ticks;
         ++g_render_frame;
-    const uint64_t t_proc0 = plat::monotonic_ns();
-    g_orig_proc_frame(c);
-    g_prof_draw_ns += plat::monotonic_ns() - t_proc0;
+        const uint64_t t_proc0 = plat::monotonic_ns();
+        g_orig_proc_frame(c);
+        g_prof_draw_ns += plat::monotonic_ns() - t_proc0;
+
+        static uint64_t speed_ns_low = 0;
+        static uint32_t speed_ticks_low = 0;
+        if (!speed_ns_low) speed_ns_low = now;
+        speed_ticks_low += uint32_t(g_ticks_this_frame);
+        if (now - speed_ns_low >= 1'000'000'000ull) {
+            const double sec = double(now - speed_ns_low) / 1e9;
+            plat::overlay_game_speed(double(speed_ticks_low) / sec / 60.0 * 100.0);
+            speed_ns_low = now;
+            speed_ticks_low = 0;
+        }
         return;
     }
 
@@ -525,9 +561,11 @@ void hook_proc_frame(CPU& c) {
             g_accum_ns -= kTickNs;
             if (g_accum_ns >= 2 * kTickNs) g_accum_ns = kTickNs;
             g_run_calc = true;
+            g_ticks_this_frame = 1;
             ++g_logic_tick;
         } else {
             g_run_calc = false;
+            g_ticks_this_frame = 0;
         }
         g_alpha = float(double(g_accum_ns) / double(kTickNs));
     }
@@ -949,6 +987,17 @@ void hook_game_system_movement(CPU& c) {
         }
         g_bf_cams_calced.clear();
         g_orig_game_system_movement(c);
+        for (int t = 1; t < g_ticks_this_frame; ++t) {
+            if (g_fn_clear_graphics && kit) {
+                const uint64_t saved_x0 = c.x[0];
+                c.x[0] = kit;
+                g_fn_clear_graphics(c);
+                c.x[0] = saved_x0;
+            }
+            c.x[0] = game_sys;
+            apply_camera_sensitivity();
+            g_orig_game_system_movement(c);
+        }
         if (g_bf_pending_dyaw != 0.0f || g_bf_pending_dpitch != 0.0f) {
             for (uint64_t b : g_bf_cams_active) {
                 bool seen = false;
@@ -1324,6 +1373,7 @@ void install_high_fps_hooks() {
     g_main_base = lm->base;
     g_fn_clear_graphics = lm->table[g_off->live_actor_kit_clear_graphics / 4];
     g_fn_update_graphics = lm->table[g_off->live_actor_kit_update_graphics / 4];
+    g_fn_clear_graphics = lm->table[g_off->live_actor_kit_clear_graphics / 4];
     g_fn_pre_draw_graphics = lm->table[g_off->live_actor_kit_pre_draw_graphics / 4];
     g_fn_model_calc_skeleton = lm->table[g_off->model_calc_skeleton / 4];
     g_fn_model_calc_shape = lm->table[g_off->model_calc_shape / 4];
