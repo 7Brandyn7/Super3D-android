@@ -94,6 +94,7 @@ struct PcMenuState {
     bool analog_360 = false;
     bool cheat_inf_time = false;
     bool cheat_999_lives = false;
+    bool cheat_disable_dof = false;
     std::array<int, kPcControlCount> keyboard_bindings = {
         VK_SPACE, VK_SHIFT, 'J', 'K', 'Q', 'E', 'Z', 'C', VK_RETURN, VK_ESCAPE, 'M', 'N',
         VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN,

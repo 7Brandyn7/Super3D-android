@@ -225,6 +225,7 @@ struct ShaderInfo {
     mutable uint32_t int_tex_gen = 0;
     mutable uint8_t uw_ui_vs = 0;
     mutable uint8_t uw_scaled_cache = 0;
+    mutable uint8_t dof_composite_cache = 0;  // 0=unknown, 1=no, 2=yes
 };
 
 // Builds a ShaderInfo from a code block, its control section and the SPIR-V words (no I/O). `resources` = the

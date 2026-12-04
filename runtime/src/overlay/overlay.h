@@ -47,6 +47,8 @@ bool analog_360();
 void set_analog_360(bool on);
 bool cheat_inf_time();
 bool cheat_999_lives();
+bool cheat_disable_dof();
+void set_cheat_disable_dof(bool on);
 int camera_sensitivity();
 void set_camera_sensitivity(int pct);
 int fov_scale();

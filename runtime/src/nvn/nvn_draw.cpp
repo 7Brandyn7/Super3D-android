@@ -15,6 +15,7 @@
 #include "nvn_draw_state.h"
 #include "nvn_ultrawide.h"
 #include <nx/game.h>
+#include "overlay/overlay.h"
 #include "platform.h"
 
 namespace nx::nvn {
@@ -458,6 +459,75 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     }
     std::vector<const ShaderInfo*> swapped;  // NX_SWAP_FS / NX_SKIP_FS (nvn_draw_trace.cpp)
     if (!debug_shader_overrides(shaders, fs, swapped)) return false;
+    auto is_dof_composite_shader = [](const ShaderInfo* s) -> bool {
+        if (!s || s->stage != ShaderStage::Fragment) return false;
+        if (s->dof_composite_cache != 0) return s->dof_composite_cache == 2;
+        bool has_c3 = false, has_t8 = false, has_tA = false, has_extra_cb = false;
+        int sampler_count = 0;
+        if (s->refl.outputs.size() == 1) {
+            for (const DescriptorBinding& b : s->refl.bindings) {
+                if (b.type == DescriptorType::UniformBuffer) {
+                    if (b.name == "fp_c3") has_c3 = true;
+                    else if (b.name != "support_buffer" && b.name != "fp_c1") has_extra_cb = true;
+                } else if (b.type == DescriptorType::CombinedImageSampler || b.type == DescriptorType::SampledImage) {
+                    sampler_count++;
+                    if (b.image.dim == 1 && !b.image.arrayed && !b.image.ms) {
+                        if (b.name == "fp_t_tcb_8") has_t8 = true;
+                        else if (b.name == "fp_t_tcb_A") has_tA = true;
+                        else if (b.name != "fp_t_tcb_C" && b.name != "fp_t_tcb_E") sampler_count = 99;
+                    } else {
+                        sampler_count = 99;
+                    }
+                }
+            }
+        }
+        bool match = false;
+        if (has_c3 && !has_extra_cb && has_t8 && has_tA && sampler_count >= 2 && sampler_count <= 4 &&
+            s->spirv.size() >= 5) {
+            constexpr uint16_t kOpName = 5;
+            constexpr uint16_t kOpTypeInt = 21;
+            constexpr uint16_t kOpConstant = 43;
+            constexpr uint16_t kOpAccessChain = 65;
+            constexpr uint16_t kOpImageSampleImplicitLod = 87;
+            constexpr uint16_t kOpImageSampleExplicitLod = 88;
+            uint32_t fp_c3_id = 0;
+            std::vector<uint32_t> int_types, zero_consts;
+            bool has_c3_0 = false, has_lod_or_bias = false;
+            auto contains = [](const std::vector<uint32_t>& v, uint32_t id) {
+                return std::find(v.begin(), v.end(), id) != v.end();
+            };
+            for (size_t i = 5; i < s->spirv.size();) {
+                const uint32_t w = s->spirv[i];
+                const uint32_t wc = w >> 16;
+                const uint16_t op = uint16_t(w & 0xFFFFu);
+                if (wc == 0 || i + wc > s->spirv.size()) break;
+                if (op == kOpName && wc >= 3) {
+                    const char* name = reinterpret_cast<const char*>(&s->spirv[i + 2]);
+                    const size_t max_len = size_t(wc - 2) * 4;
+                    if (strnlen(name, max_len) == 5 && std::memcmp(name, "fp_c3", 5) == 0)
+                        fp_c3_id = s->spirv[i + 1];
+                } else if (op == kOpTypeInt && wc >= 4 && s->spirv[i + 2] == 32) {
+                    int_types.push_back(s->spirv[i + 1]);
+                } else if (op == kOpConstant && wc == 4 && s->spirv[i + 3] == 0 && contains(int_types, s->spirv[i + 1])) {
+                    zero_consts.push_back(s->spirv[i + 2]);
+                } else if (op == kOpAccessChain && wc >= 6 && fp_c3_id != 0 &&
+                           s->spirv[i + 3] == fp_c3_id &&
+                           contains(zero_consts, s->spirv[i + 4]) &&
+                           contains(zero_consts, s->spirv[i + 5])) {
+                    has_c3_0 = true;
+                } else if (op == kOpImageSampleExplicitLod) {
+                    has_lod_or_bias = true;
+                } else if (op == kOpImageSampleImplicitLod && wc >= 6 && (s->spirv[i + 5] & 0x1u)) {
+                    has_lod_or_bias = true;
+                }
+                if (has_c3_0 && has_lod_or_bias) { match = true; break; }
+                i += wc;
+            }
+        }
+        s->dof_composite_cache = match ? 2 : 1;
+        return match;
+    };
+    if (fs && overlay::cheat_disable_dof() && is_dof_composite_shader(fs)) return false;
     const ProgramLayout& layout = program_layout(*shaders);
 
     // NX_SNAP_FS_BEFORE=<hash>[@<first draw>]: snapshot colour target 0 before draws with that fragment shader
