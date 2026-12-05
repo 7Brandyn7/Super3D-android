@@ -416,6 +416,7 @@ static std::atomic<IXAudio2MasteringVoice*> g_master_voice{nullptr};
 static std::array<std::atomic<int>, kPcControlCount> g_keyboard_bindings{};
 static std::array<std::atomic<int>, kPcControlCount> g_controller_bindings{};
 static std::array<std::atomic<int>, kPcHotkeyCount> g_hotkey_bindings{{{VK_F1}, {VK_F2}, {VK_F11}, {VK_TAB}}};
+static std::array<std::atomic<int>, kPcMoveCount> g_keyboard_move_bindings{{{'W'}, {'S'}, {'A'}, {'D'}}};
 static std::atomic<bool> g_pause_in_background{false};
 static std::atomic<HWND> g_metrics_window{nullptr};
 static std::atomic<bool> g_metrics_enabled{false}, g_metric_fps{true}, g_metric_one_percent_low{true};
@@ -466,6 +467,7 @@ static overlay::Settings to_overlay(const PcMenuState& s) {
     for (size_t i = 0; i < kPcControlCount; ++i)
         o.keyboard_bindings[i] = s.keyboard_bindings[i], o.controller_bindings[i] = s.controller_bindings[i];
     for (size_t i = 0; i < kPcHotkeyCount; ++i) o.hotkey_bindings[i] = s.hotkey_bindings[i];
+    for (size_t i = 0; i < kPcMoveCount; ++i) o.keyboard_move_bindings[i] = s.keyboard_move_bindings[i];
     return o;
 }
 
@@ -500,6 +502,8 @@ static PcMenuState from_overlay(const overlay::Settings& o) {
     for (size_t i = 0; i < kPcControlCount; ++i)
         s.keyboard_bindings[i] = o.keyboard_bindings[i], s.controller_bindings[i] = o.controller_bindings[i];
     for (size_t i = 0; i < kPcHotkeyCount; ++i) s.hotkey_bindings[i] = o.hotkey_bindings[i];
+    for (size_t i = 0; i < kPcMoveCount; ++i)
+        s.keyboard_move_bindings[i] = o.keyboard_move_bindings[i] > 0 ? o.keyboard_move_bindings[i] : PcMenuState{}.keyboard_move_bindings[i];
     return s;
 }
 
@@ -596,6 +600,9 @@ static void apply_input_bindings(const PcMenuState& state) {
     for (size_t i = 0; i < kPcHotkeyCount; ++i)
         if (state.hotkey_bindings[i] > 0)
             g_hotkey_bindings[i].store(std::clamp(state.hotkey_bindings[i], 0, 255), std::memory_order_relaxed);
+    for (size_t i = 0; i < kPcMoveCount; ++i)
+        if (state.keyboard_move_bindings[i] > 0)
+            g_keyboard_move_bindings[i].store(std::clamp(state.keyboard_move_bindings[i], 0, 255), std::memory_order_relaxed);
 }
 
 static void save_pc_settings() {
@@ -669,6 +676,8 @@ static void save_pc_settings() {
              << "controller_" << i << '=' << g_pc_settings.controller_bindings[i] << '\n';
     for (size_t i = 0; i < kPcHotkeyCount; ++i)
         file << "hotkey_" << i << '=' << g_pc_settings.hotkey_bindings[i] << '\n';
+    for (size_t i = 0; i < kPcMoveCount; ++i)
+        file << "keyboard_move_" << i << '=' << g_pc_settings.keyboard_move_bindings[i] << '\n';
 }
 
 struct WinMonitorInfo {
@@ -821,6 +830,9 @@ static bool parse_pc_settings_file(const std::filesystem::path& ini_path, PcMenu
             else if (std::sscanf(line.c_str(), "hotkey_%d=%d", &index, &binding) == 2 &&
                      index >= 0 && index < int(kPcHotkeyCount) && binding >= 0 && binding <= 255)
                 state.hotkey_bindings[size_t(index)] = binding;
+            else if (std::sscanf(line.c_str(), "keyboard_move_%d=%d", &index, &binding) == 2 &&
+                     index >= 0 && index < int(kPcMoveCount) && binding > 0 && binding <= 255)
+                state.keyboard_move_bindings[size_t(index)] = binding;
         }
     }
     if (game_language_version < 2 && (state.game_language == 8 || state.game_language == 10))
@@ -1709,6 +1721,7 @@ static void window_thread(std::atomic<bool>* ready) {
         host.key_name = overlay_key_name;
         host.default_keyboard_bindings = PcMenuState{}.keyboard_bindings;
         host.default_hotkey_bindings = PcMenuState{}.hotkey_bindings;
+        host.default_keyboard_move_bindings = PcMenuState{}.keyboard_move_bindings;
         overlay::init(host, to_overlay(g_pc_settings));
     }
     metrics_init(g_window);
@@ -2288,10 +2301,14 @@ static PlayerInputs sample_players_uncached() {
                 if (b.load() == vk) return true;
             return false;
         };
-        if (!is_bound('A') && key_focused('A')) keyboard.lx = -kStickMax;
-        if (!is_bound('D') && key_focused('D')) keyboard.lx = kStickMax;
-        if (!is_bound('W') && key_focused('W')) keyboard.ly = kStickMax;
-        if (!is_bound('S') && key_focused('S')) keyboard.ly = -kStickMax;
+        const int move_up = g_keyboard_move_bindings[0].load(std::memory_order_relaxed);
+        const int move_down = g_keyboard_move_bindings[1].load(std::memory_order_relaxed);
+        const int move_left = g_keyboard_move_bindings[2].load(std::memory_order_relaxed);
+        const int move_right = g_keyboard_move_bindings[3].load(std::memory_order_relaxed);
+        if (move_left > 0 && !is_bound(move_left) && key_focused(move_left)) keyboard.lx = -kStickMax;
+        if (move_right > 0 && !is_bound(move_right) && key_focused(move_right)) keyboard.lx = kStickMax;
+        if (move_up > 0 && !is_bound(move_up) && key_focused(move_up)) keyboard.ly = kStickMax;
+        if (move_down > 0 && !is_bound(move_down) && key_focused(move_down)) keyboard.ly = -kStickMax;
     }
     std::array<int, 4> assignment{};
     bool manual = false;

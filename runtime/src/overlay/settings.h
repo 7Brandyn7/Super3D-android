@@ -12,6 +12,7 @@ namespace nx::overlay {
 
 constexpr size_t kControlCount = 16;
 constexpr size_t kHotkeyCount = 4;  // 0: Menu, 1: Screenshot, 2: Fullscreen, 3: Fast-forward
+constexpr size_t kMoveCount = 4;    // 0: Up, 1: Down, 2: Left, 3: Right
 
 // The 16 NX actions, in pad bit order of the bindings arrays.
 enum Control : size_t {
@@ -87,6 +88,7 @@ struct Settings {
     std::array<int, kControlCount> controller_bindings{};
     uint32_t controller_custom_mask = 0;  // bit per action: controller_bindings[action] instead of the preset
     std::array<int, kHotkeyCount> hotkey_bindings{};  // 0: Menu, 1: Screenshot, 2: Fullscreen, 3: Fast-forward
+    std::array<int, kMoveCount> keyboard_move_bindings{};  // 0: Up, 1: Down, 2: Left, 3: Right
 };
 
 // The physical button a preset gives an action.
