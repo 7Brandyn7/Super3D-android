@@ -37,6 +37,7 @@ namespace nx {
 namespace nvn {
 int frame_cap();
 void wait_submits_so_far(int site);
+void wait_submits_before_last(int site);
 }
 
 namespace {
@@ -596,6 +597,16 @@ void hook_proc_frame(CPU& c) {
             g_report_frames ? double(g_prof_draw_ns) / 1e6 / double(g_report_frames) : 0.0,
             g_report_ticks ? double(g_prof_move_ns) / 1e6 / double(g_report_ticks) : 0.0,
             g_report_frames ? double(g_prof_interp_ns) / 1e6 / double(g_report_frames) : 0.0);
+        static const bool prof_guest = std::getenv("NX_PROFILE_GUEST") != nullptr;
+        if (prof_guest && g_report_frames) {
+            extern uint64_t g_prof_wait_ns, g_prof_predraw_ns;
+            log("sm3dw: profile wait=%.2fms, predraw=%.2fms, guest_draw=%.2fms",
+                double(g_prof_wait_ns) / 1e6 / double(g_report_frames),
+                double(g_prof_predraw_ns) / 1e6 / double(g_report_frames),
+                double(g_prof_draw_ns - std::min(g_prof_draw_ns, g_prof_wait_ns + g_prof_predraw_ns)) / 1e6 / double(g_report_frames));
+            g_prof_wait_ns = 0;
+            g_prof_predraw_ns = 0;
+        }
         g_prof_draw_ns = 0;
         g_prof_move_ns = 0;
         g_prof_interp_ns = 0;
@@ -609,8 +620,13 @@ void hook_controller_calc(CPU& c) {
     if (g_run_calc) g_orig_controller_calc(c);
 }
 
+uint64_t g_prof_wait_ns = 0;
+uint64_t g_prof_predraw_ns = 0;
+
 void run_pre_draw_graphics(CPU& c, uint64_t kit) {
     if (!g_fn_pre_draw_graphics || !kit) return;
+    static const bool prof_guest = std::getenv("NX_PROFILE_GUEST") != nullptr;
+    const uint64_t t0 = prof_guest ? plat::monotonic_ns() : 0;
     const uint64_t gfx = ld<uint64_t>(kit + 0x20);
     const uint64_t light_keeper = gfx ? ld<uint64_t>(gfx + 0xb8) : 0;
     const uint64_t light_impl = light_keeper ? ld<uint64_t>(light_keeper + 0x8) : 0;
@@ -622,6 +638,7 @@ void run_pre_draw_graphics(CPU& c, uint64_t kit) {
     c.x[0] = saved_x0;
 
     if (light_impl) st<uint32_t>(light_impl + 0x174c, saved_light_idx);
+    if (prof_guest) g_prof_predraw_ns += plat::monotonic_ns() - t0;
 }
 
 void apply_direct_mouse_camera(uint64_t kit) {
@@ -917,7 +934,12 @@ void hook_camera_director_execute(CPU& c) {
 void hook_game_system_movement(CPU& c) {
     // Ensure the async NVN replay thread has finished reading the previous frame's guest UBOs
     // before restoring/mutating camera and skeleton matrices (gpu_present + pace_present still overlap).
-    if (high_fps_interp_enabled()) nvn::wait_submits_so_far(0);
+    if (high_fps_interp_enabled()) {
+        static const bool prof_guest = std::getenv("NX_PROFILE_GUEST") != nullptr;
+        const uint64_t tw0 = prof_guest ? plat::monotonic_ns() : 0;
+        nvn::wait_submits_before_last(0);
+        if (prof_guest) g_prof_wait_ns += plat::monotonic_ns() - tw0;
+    }
     // Always restore true camera and skeleton state before simulation or graphics replay.
     camera_restore();
     models_restore();

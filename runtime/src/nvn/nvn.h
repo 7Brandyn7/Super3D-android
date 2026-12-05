@@ -138,6 +138,7 @@ void defer_object(std::unique_ptr<Object> o);
 void drain_objects();
 enum { kWaitSync, kWaitFinish, kWaitInvalidate, kWaitFinalize, kWaitSites };  // nvn_queue.cpp's wait sites
 void wait_submits_so_far(int site);  // nvn_queue.cpp: until the submits made so far were replayed (DEBUG.md #59)
+void wait_submits_before_last(int site);  // nvn_queue.cpp: allow 1 frame in flight on replay thread (double-buffered UBOs)
 
 template <typename T>
 T& make(uint64_t guest) {
